@@ -19,6 +19,11 @@ jobs:
 
       - name: Install libraries
         run: pip install requests beautifulsoup4 pandas
+        
+      - name: Install libraries
+        run: pip install flet pyswisseph requests
+        
+        
 
       - name: Run main.py
         run: python main.py
