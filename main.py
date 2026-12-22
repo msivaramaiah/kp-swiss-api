@@ -4,7 +4,7 @@ import urllib.request
 from datetime import datetime, timedelta
 
 # మీ Render API లింక్ ఇక్కడ ఇవ్వండి (చివర /calculate ఉండాలి):
-API_URL = "https://onrender.com"
+API_URL = "https://kp-swiss-api.onrender.com/"
 
 DASHA_LORDS = ["Ke", "Ve", "Su", "Mo", "Ma", "Ra", "Ju", "Sa", "Me"]
 DASHA_YEARS = [7, 20, 6, 10, 7, 18, 16, 19, 17]
