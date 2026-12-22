@@ -593,4 +593,5 @@ def main(page: ft.Page):
         vimshottari_container,
     )
 
-ft.app(target=main)
+port = int(os.environ.get("PORT", 8550))
+ft.app(target=main, view=ft.AppView.WEB_BROWSER, host="0.0.0.0", port=port)
