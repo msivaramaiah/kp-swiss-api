@@ -1,4 +1,4 @@
-flet==0.28.3
 fastapi==0.112.2
+uvicorn
 pyswisseph
-requests
+pydantic
