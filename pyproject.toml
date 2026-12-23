@@ -1,0 +1,12 @@
+[project]
+name = "kp-astrology-pro"
+version = "1.0.0"
+description = "KP Astrology Pro Swiss Ephemeris Android App"
+requires-python = ">=3.11"
+dependencies = [
+    "flet==0.28.3"
+]
+
+[tool.flet]
+org = "com.kpastrology"
+product = "KP Astrology Pro"
