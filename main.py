@@ -1,11 +1,15 @@
 import flet as ft
+import os
 import json
+import gzip
 import re
 import urllib.request
 import urllib.parse
 from datetime import datetime, timedelta
 
-API_URL = "https://kp-swiss-api.onrender.com/calculate"
+BASE_API = "https://kp-swiss-api.onrender.com/calculator"
+API_URL = f"{BASE_API}/calculate"
+TIMELINE_API_URL = f"{BASE_API}/csl_timeline"
 
 DASHA_LORDS = ["Ke", "Ve", "Su", "Mo", "Ma", "Ra", "Ju", "Sa", "Me"]
 DASHA_YEARS = [7, 20, 6, 10, 7, 18, 16, 19, 17]
@@ -21,7 +25,6 @@ CITIES = {
 def norm360(d):
     return d % 360.0
 
-# --- VIMSHOTTARI DASHA GENERATOR (DBASP - 5 LEVELS) ---
 def generate_sub_periods(start_dt, duration_days, start_lord_idx):
     periods = []
     curr_dt = start_dt
@@ -30,13 +33,7 @@ def generate_sub_periods(start_dt, duration_days, start_lord_idx):
         lord = DASHA_LORDS[idx]
         sub_days = duration_days * (DASHA_YEARS[idx] / 120.0)
         end_dt = curr_dt + timedelta(days=sub_days)
-        periods.append({
-            "lord": lord,
-            "lord_idx": idx,
-            "start": curr_dt,
-            "end": end_dt,
-            "days": sub_days
-        })
+        periods.append({"lord": lord, "lord_idx": idx, "start": curr_dt, "end": end_dt, "days": sub_days})
         curr_dt = end_dt
     return periods
 
@@ -46,29 +43,19 @@ def get_mahadashas(moon_deg, birth_dt):
     start_lord_idx = nak_idx % 9
     rem_nak = total_mins % 800.0
     passed_fraction = rem_nak / 800.0
-
-    first_dasha_years = DASHA_YEARS[start_lord_idx]
     days_per_year = 365.2425
-    elapsed_days = passed_fraction * first_dasha_years * days_per_year
+    elapsed_days = passed_fraction * DASHA_YEARS[start_lord_idx] * days_per_year
     curr_start = birth_dt - timedelta(days=elapsed_days)
-
     mahadashas = []
     for i in range(9):
         idx = (start_lord_idx + i) % 9
         lord = DASHA_LORDS[idx]
         dur_days = DASHA_YEARS[idx] * days_per_year
         end_dt = curr_start + timedelta(days=dur_days)
-        mahadashas.append({
-            "lord": lord,
-            "lord_idx": idx,
-            "start": curr_start,
-            "end": end_dt,
-            "days": dur_days
-        })
+        mahadashas.append({"lord": lord, "lord_idx": idx, "start": curr_start, "end": end_dt, "days": dur_days})
         curr_start = end_dt
     return mahadashas
 
-# --- WESTERN ASPECTS FOR 4-STEP THEORY ---
 def get_western_aspects(target_planet, planets_deg_dict, orb=3.5):
     if target_planet not in planets_deg_dict:
         return {}
@@ -85,7 +72,12 @@ def get_western_aspects(target_planet, planets_deg_dict, orb=3.5):
                 break
     return matched
 
-# --- FLET MOBILE UI APPLICATION ---
+def get_save_dir():
+    base = os.environ.get("FLET_APP_STORAGE_DATA") or os.path.expanduser("~")
+    save_dir = os.path.join(base, "kp_saved_charts")
+    os.makedirs(save_dir, exist_ok=True)
+    return save_dir
+
 def main(page: ft.Page):
     page.title = "KP Astrology Pro (Swiss Ephemeris)"
     page.theme_mode = ft.ThemeMode.SYSTEM
@@ -99,11 +91,9 @@ def main(page: ft.Page):
         return page.platform_brightness == ft.Brightness.DARK
 
     app_title = ft.Text("KP Astrology Pro (Swiss Ephemeris)", size=17, weight=ft.FontWeight.BOLD)
-    status_text = ft.Text("Ready (RVA NKPA & KP Horary 1-249)", size=12, weight=ft.FontWeight.W_500)
+    status_text = ft.Text("Ready (RVA NKPA, Horary 1-249 & Offline Save)", size=12, weight=ft.FontWeight.W_500)
     selected_info = ft.Text("Tap any Planet/House, Dasha period, or 4-Step Theory below.", size=12, italic=True)
     loading_ring = ft.ProgressRing(width=20, height=20, stroke_width=2, visible=False)
-
-    # --- 1. KEYBOARD DISMISS HANDLER ---
     dummy_focus = ft.TextField(width=1, height=1, opacity=0, read_only=True)
 
     def dismiss_keyboard(e=None):
@@ -122,23 +112,12 @@ def main(page: ft.Page):
 
     def on_theme_change(e):
         val = list(e.control.selected)[0]
-        if val == "system":
-            page.theme_mode = ft.ThemeMode.SYSTEM
-        elif val == "light":
-            page.theme_mode = ft.ThemeMode.LIGHT
-        elif val == "dark":
-            page.theme_mode = ft.ThemeMode.DARK
+        page.theme_mode = ft.ThemeMode.SYSTEM if val == "system" else (ft.ThemeMode.LIGHT if val == "light" else ft.ThemeMode.DARK)
         apply_theme_colors()
         render_all()
         page.update()
 
-    def on_brightness_change(e):
-        if page.theme_mode == ft.ThemeMode.SYSTEM:
-            apply_theme_colors()
-            render_all()
-            page.update()
-
-    page.on_platform_brightness_change = on_brightness_change
+    page.on_platform_brightness_change = lambda e: (apply_theme_colors(), render_all(), page.update()) if page.theme_mode == ft.ThemeMode.SYSTEM else None
 
     theme_selector = ft.SegmentedButton(
         selected={"system"},
@@ -151,54 +130,34 @@ def main(page: ft.Page):
         ],
     )
 
-    # --- 4. LOCATION SEARCH & GOOGLE MAPS PIN PARSER ---
     lat_input = ft.TextField(label="Latitude", value="19.0549", expand=True, dense=True)
     lon_input = ft.TextField(label="Longitude", value="72.8692", expand=True, dense=True)
-    location_search_input = ft.TextField(
-        label="Search City or Paste Google Maps Link / Coords",
-        hint_text="e.g. Vijayawada or 16.5062, 80.6480",
-        expand=True,
-        dense=True,
-    )
+    location_search_input = ft.TextField(label="Search City or Paste Google Maps Link / Coords", hint_text="e.g. Vijayawada or 16.5062, 80.6480", expand=True, dense=True)
 
     def on_city_change(e):
         dismiss_keyboard()
-        selected = city_dropdown.value
-        if selected in CITIES and selected != "Custom / Searched":
-            lat_val, lon_val = CITIES[selected]
-            lat_input.value = lat_val
-            lon_input.value = lon_val
+        if city_dropdown.value in CITIES and city_dropdown.value != "Custom / Searched":
+            lat_input.value, lon_input.value = CITIES[city_dropdown.value]
             page.update()
 
-    def on_manual_coord_change(e):
-        city_dropdown.value = "Custom / Searched"
-        page.update()
-
-    lat_input.on_change = on_manual_coord_change
-    lon_input.on_change = on_manual_coord_change
+    lat_input.on_change = lambda e: (setattr(city_dropdown, "value", "Custom / Searched"), page.update())
+    lon_input.on_change = lambda e: (setattr(city_dropdown, "value", "Custom / Searched"), page.update())
 
     def search_or_parse_location(e):
         dismiss_keyboard()
         query = location_search_input.value.strip()
         if not query:
-            status_text.value = "Enter a city name or paste Google Maps link/coordinates."
-            page.update()
             return
-
         coord_match = re.search(r'(@|q=|ll=|place/[^/]+/@)?(-?\d{1,2}\.\d+)[,\s]+(-?\d{1,3}\.\d+)', query)
         if coord_match:
-            lat_val, lon_val = coord_match.group(2), coord_match.group(3)
-            lat_input.value = str(round(float(lat_val), 6))
-            lon_input.value = str(round(float(lon_val), 6))
+            lat_input.value = str(round(float(coord_match.group(2)), 6))
+            lon_input.value = str(round(float(coord_match.group(3)), 6))
             city_dropdown.value = "Custom / Searched"
-            status_text.value = f"Extracted Coordinates: {lat_input.value}, {lon_input.value}"
+            status_text.value = f"Extracted: {lat_input.value}, {lon_input.value}"
             page.update()
             return
-
         if "goo.gl" in query or "maps.app" in query or query.startswith("http"):
             try:
-                status_text.value = "Resolving Google Maps link..."
-                page.update()
                 req = urllib.request.Request(query, headers={"User-Agent": "Mozilla/5.0"})
                 with urllib.request.urlopen(req, timeout=10) as resp:
                     final_url = resp.geturl()
@@ -207,19 +166,15 @@ def main(page: ft.Page):
                     lat_input.value = str(round(float(m.group(2)), 6))
                     lon_input.value = str(round(float(m.group(3)), 6))
                     city_dropdown.value = "Custom / Searched"
-                    status_text.value = f"Google Maps Pin Loaded: {lat_input.value}, {lon_input.value}"
+                    status_text.value = f"Maps Pin: {lat_input.value}, {lon_input.value}"
                     page.update()
                     return
             except Exception as ex:
                 status_text.value = f"Map Link Error: {str(ex)}"
                 page.update()
                 return
-
         try:
-            status_text.value = f"Searching '{query}' online..."
-            page.update()
-            encoded_q = urllib.parse.quote(query)
-            geo_url = f"https://openstreetmap.org{encoded_q}&format=json&limit=1"
+            geo_url = f"https://openstreetmap.org{urllib.parse.quote(query)}&format=json&limit=1"
             req = urllib.request.Request(geo_url, headers={"User-Agent": "KPAstrologyProApp/1.0"})
             with urllib.request.urlopen(req, timeout=10) as resp:
                 results = json.loads(resp.read().decode("utf-8"))
@@ -227,160 +182,57 @@ def main(page: ft.Page):
                 lat_input.value = str(round(float(results[0]["lat"]), 4))
                 lon_input.value = str(round(float(results[0]["lon"]), 4))
                 city_dropdown.value = "Custom / Searched"
-                disp_name = results[0].get("display_name", query).split(",")[0]
-                status_text.value = f"Found: {disp_name} ({lat_input.value}, {lon_input.value})"
+                status_text.value = f"Found: {results[0].get('display_name', query).split(',')[0]} ({lat_input.value}, {lon_input.value})"
             else:
-                status_text.value = f"Location '{query}' not found. Try another spelling."
+                status_text.value = f"Location '{query}' not found."
         except Exception as ex:
-            status_text.value = f"Location Search Error: {str(ex)}"
+            status_text.value = f"Search Error: {str(ex)}"
         page.update()
 
-    search_loc_btn = ft.IconButton(
-        icon=ft.Icons.SEARCH,
-        tooltip="Search City / Extract Map Pin",
-        bgcolor=ft.Colors.INDIGO_700,
-        icon_color=ft.Colors.WHITE,
-        on_click=search_or_parse_location,
-    )
+    search_loc_btn = ft.IconButton(icon=ft.Icons.SEARCH, bgcolor=ft.Colors.INDIGO_700, icon_color=ft.Colors.WHITE, on_click=search_or_parse_location)
+    city_dropdown = ft.Dropdown(label="Quick Preset Cities", value="Mumbai (NSE)", options=[ft.dropdown.Option(c) for c in CITIES.keys()], on_change=on_city_change, dense=True)
 
-    city_dropdown = ft.Dropdown(
-        label="Quick Preset Cities",
-        value="Mumbai (NSE)",
-        options=[ft.dropdown.Option(city) for city in CITIES.keys()],
-        on_change=on_city_change,
-        dense=True,
-    )
-
-    # --- 3. DATE CALENDAR PICKER & TIME DROPDOWNS ---
     now_init = datetime.now()
     selected_date_state = {"date": now_init.strftime("%Y-%m-%d")}
-
-    date_btn = ft.ElevatedButton(
-        text=f"Date: {selected_date_state['date']}",
-        icon=ft.Icons.CALENDAR_MONTH,
-        on_click=lambda e: page.open(date_picker),
-        expand=True,
-    )
+    date_btn = ft.ElevatedButton(text=f"Date: {selected_date_state['date']}", icon=ft.Icons.CALENDAR_MONTH, on_click=lambda e: page.open(date_picker), expand=True)
 
     def on_date_picked(e):
         if date_picker.value:
-            picked_str = date_picker.value.strftime("%Y-%m-%d")
-            selected_date_state["date"] = picked_str
-            date_btn.text = f"Date: {picked_str}"
+            selected_date_state["date"] = date_picker.value.strftime("%Y-%m-%d")
+            date_btn.text = f"Date: {selected_date_state['date']}"
             page.update()
 
-    date_picker = ft.DatePicker(
-        first_date=datetime(1900, 1, 1),
-        last_date=datetime(2100, 12, 31),
-        value=now_init,
-        on_change=on_date_picked,
-    )
+    date_picker = ft.DatePicker(first_date=datetime(1900, 1, 1), last_date=datetime(2100, 12, 31), value=now_init, on_change=on_date_picked)
     page.overlay.append(date_picker)
 
-    hour_dropdown = ft.Dropdown(
-        label="Hour",
-        value="09",
-        options=[ft.dropdown.Option(f"{h:02d}") for h in range(24)],
-        on_change=lambda e: dismiss_keyboard(),
-        expand=True,
-        dense=True,
-    )
-    min_dropdown = ft.Dropdown(
-        label="Min",
-        value="15",
-        options=[ft.dropdown.Option(f"{m:02d}") for m in range(60)],
-        on_change=lambda e: dismiss_keyboard(),
-        expand=True,
-        dense=True,
-    )
-    sec_dropdown = ft.Dropdown(
-        label="Sec",
-        value="00",
-        options=[ft.dropdown.Option(f"{s:02d}") for s in range(60)],
-        on_change=lambda e: dismiss_keyboard(),
-        expand=True,
-        dense=True,
-    )
+    hour_dropdown = ft.Dropdown(label="Hour", value="09", options=[ft.dropdown.Option(f"{h:02d}") for h in range(24)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
+    min_dropdown = ft.Dropdown(label="Min", value="15", options=[ft.dropdown.Option(f"{m:02d}") for m in range(60)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
+    sec_dropdown = ft.Dropdown(label="Sec", value="00", options=[ft.dropdown.Option(f"{s:02d}") for s in range(60)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
 
-    # --- 2. RVA NKPA + GEOCENTRIC OPTIONS ---
     ayanamsa_dropdown = ft.Dropdown(
-        label="Ayanamsa",
-        value="KP_NKPA",
-        options=[
-            ft.dropdown.Option("KP_NKPA", "KP New (NKPA - RVA)"),
-            ft.dropdown.Option("KP_NEW", "KP New (VP291)"),
-            ft.dropdown.Option("KP_OLD", "KP Old (Original)"),
-        ],
-        on_change=lambda e: dismiss_keyboard(),
-        expand=True,
-        dense=True,
+        label="Ayanamsa", value="KP_NKPA",
+        options=[ft.dropdown.Option("KP_NKPA", "KP New (NKPA - RVA)"), ft.dropdown.Option("KP_NEW", "KP New (VP291)"), ft.dropdown.Option("KP_OLD", "KP Old (Original)")],
+        on_change=lambda e: dismiss_keyboard(), expand=True, dense=True,
     )
-
     node_dropdown = ft.Dropdown(
-        label="Rahu/Ketu",
-        value="MEAN",
-        options=[
-            ft.dropdown.Option("MEAN", "Mean Node"),
-            ft.dropdown.Option("TRUE", "True Node"),
-        ],
-        on_change=lambda e: dismiss_keyboard(),
-        expand=True,
-        dense=True,
+        label="Rahu/Ketu", value="MEAN",
+        options=[ft.dropdown.Option("MEAN", "Mean Node"), ft.dropdown.Option("TRUE", "True Node")],
+        on_change=lambda e: dismiss_keyboard(), expand=True, dense=True,
     )
+    geocentric_switch = ft.Switch(label="Geocentric Lat", value=False, on_change=lambda e: dismiss_keyboard())
 
-    geocentric_switch = ft.Switch(
-        label="Geocentric Lat",
-        value=False,
-        on_change=lambda e: dismiss_keyboard(),
-    )
-
-    # --- 8. KP HORARY NUMBER INPUT (BY DEFAULT EMPTY = NORMAL CHART) ---
-    horary_input = ft.TextField(
-        label="Horary No (1-249)",
-        hint_text="Leave empty for Normal Chart",
-        value="",
-        keyboard_type=ft.KeyboardType.NUMBER,
-        expand=True,
-        dense=True,
-    )
-
-    def clear_horary(e):
-        dismiss_keyboard()
-        horary_input.value = ""
-        page.update()
-
-    clear_horary_btn = ft.IconButton(
-        icon=ft.Icons.CLEAR,
-        tooltip="Clear Horary Number (Switch to Normal Mode)",
-        on_click=clear_horary,
-    )
-
-    horary_banner = ft.Container(
-        content=ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
-        bgcolor=ft.Colors.TEAL_700,
-        padding=ft.padding.symmetric(horizontal=10, vertical=6),
-        border_radius=6,
-        visible=False,
-    )
+    horary_input = ft.TextField(label="Horary No (1-249)", hint_text="Empty = Normal", value="", keyboard_type=ft.KeyboardType.NUMBER, expand=True, dense=True)
+    clear_horary_btn = ft.IconButton(icon=ft.Icons.CLEAR, tooltip="Clear Horary", on_click=lambda e: (dismiss_keyboard(), setattr(horary_input, "value", ""), page.update()))
+    horary_banner = ft.Container(content=ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE), bgcolor=ft.Colors.TEAL_700, padding=ft.padding.symmetric(horizontal=10, vertical=6), border_radius=6, visible=False)
 
     state = {
-        "highlight": None,
-        "dasha_planets": set(),
-        "dasha_node_key": None,
-        "step_primary": None,
-        "step_aspects": {},
-        "selected_step": None,
-        "selected_house": None,
-        "rp_data": [],
-        "houses_data": [],
-        "planets_data": [],
-        "planets_deg": {},
-        "planets_lords": {},
-        "cusps_lords": [],
-        "mahadashas": [],
-        "expanded_nodes": set(),
-        "chart_dt": datetime.now(),
-        "is_horary": False,
+        "highlight": None, "dasha_planets": set(), "dasha_node_key": None,
+        "step_primary": None, "step_aspects": {}, "selected_step": None, "selected_house": None,
+        "rp_data": [], "houses_data": [], "planets_data": [],
+        "planets_deg": {}, "planets_lords": {}, "cusps_lords": [],
+        "mahadashas": [], "expanded_nodes": set(), "chart_dt": datetime.now(),
+        "is_horary": False, "horary_num": None, "moon_deg": 0.0, "ayanamsa": 0.0,
+        "timeline_data": None,
     }
 
     rp_table_container = ft.Column()
@@ -388,6 +240,7 @@ def main(page: ft.Page):
     planets_table_container = ft.Column()
     four_step_container = ft.Column()
     vimshottari_container = ft.Column()
+    timeline_container = ft.Column()
 
     def normalize_token(text):
         return text.replace(" (R)", "").strip()
@@ -408,7 +261,6 @@ def main(page: ft.Page):
             return
         prev_hl = state["highlight"]
         clear_all_highlights()
-
         if prev_hl == token:
             selected_info.value = "Highlight cleared."
         else:
@@ -417,110 +269,74 @@ def main(page: ft.Page):
         render_all()
         page.update()
 
-    # --- 6. COLOR-CODED ASPECTS & GLOBAL HIGHLIGHTS ---
     def get_aspect_colors(aspect_name, dark):
-        if aspect_name == "Conj":
-            return (ft.Colors.ORANGE_700 if dark else ft.Colors.ORANGE_400), ft.Colors.WHITE
-        elif aspect_name == "Opp":
-            return (ft.Colors.RED_700 if dark else ft.Colors.RED_400), ft.Colors.WHITE
-        elif aspect_name == "Trin":
-            return (ft.Colors.BLUE_700 if dark else ft.Colors.BLUE_400), ft.Colors.WHITE
-        elif aspect_name == "Squ":
-            return (ft.Colors.PURPLE_700 if dark else ft.Colors.PURPLE_400), ft.Colors.WHITE
-        elif aspect_name == "Sext":
-            return (ft.Colors.TEAL_700 if dark else ft.Colors.TEAL_400), ft.Colors.WHITE
-        return (ft.Colors.BLUE_800 if dark else ft.Colors.LIGHT_BLUE_200), ft.Colors.WHITE
+        mapping = {
+            "Conj": (ft.Colors.ORANGE_700 if dark else ft.Colors.ORANGE_400),
+            "Opp": (ft.Colors.RED_700 if dark else ft.Colors.RED_400),
+            "Trin": (ft.Colors.BLUE_700 if dark else ft.Colors.BLUE_400),
+            "Squ": (ft.Colors.PURPLE_700 if dark else ft.Colors.PURPLE_400),
+            "Sext": (ft.Colors.TEAL_700 if dark else ft.Colors.TEAL_400),
+        }
+        return mapping.get(aspect_name, ft.Colors.BLUE_800), ft.Colors.WHITE
 
     def make_cell(text, is_header=False, width=None):
         dark = is_dark_active()
         token = normalize_token(text)
         tokens_in_cell = [t.strip() for t in token.split(",")]
-
         is_word_hl = (not is_header) and (state["highlight"] is not None) and (state["highlight"] in tokens_in_cell)
         is_dasha_hl = (not is_header) and bool(state["dasha_planets"]) and any(t in state["dasha_planets"] for t in tokens_in_cell)
         is_step_pri = (not is_header) and (state["step_primary"] is not None) and (token == state["step_primary"])
         is_step_asp = (not is_header) and (token in state["step_aspects"])
 
         if is_step_pri:
-            bg_color = ft.Colors.GREEN_600 if dark else ft.Colors.GREEN_500
-            txt_color = ft.Colors.WHITE
+            bg_color, txt_color = (ft.Colors.GREEN_600 if dark else ft.Colors.GREEN_500), ft.Colors.WHITE
         elif is_step_asp:
             bg_color, txt_color = get_aspect_colors(state["step_aspects"][token], dark)
         elif is_dasha_hl:
-            bg_color = ft.Colors.DEEP_PURPLE_600 if dark else ft.Colors.DEEP_PURPLE_300
-            txt_color = ft.Colors.WHITE if dark else ft.Colors.BLACK
+            bg_color, txt_color = (ft.Colors.DEEP_PURPLE_600 if dark else ft.Colors.DEEP_PURPLE_300), (ft.Colors.WHITE if dark else ft.Colors.BLACK)
         elif is_word_hl:
-            bg_color = ft.Colors.AMBER_600 if dark else ft.Colors.AMBER_300
-            txt_color = ft.Colors.BLACK
+            bg_color, txt_color = (ft.Colors.AMBER_600 if dark else ft.Colors.AMBER_300), ft.Colors.BLACK
         elif is_header:
-            bg_color = ft.Colors.INDIGO_900 if dark else ft.Colors.INDIGO_100
-            txt_color = ft.Colors.INDIGO_100 if dark else ft.Colors.INDIGO_900
+            bg_color, txt_color = (ft.Colors.INDIGO_900 if dark else ft.Colors.INDIGO_100), (ft.Colors.INDIGO_100 if dark else ft.Colors.INDIGO_900)
         else:
             bg_color = ft.Colors.TRANSPARENT
-            if "(R)" in text:
-                txt_color = ft.Colors.RED_300 if dark else ft.Colors.RED_700
-            elif text == "True":
-                txt_color = ft.Colors.GREEN_300 if dark else ft.Colors.GREEN_800
-            else:
-                txt_color = ft.Colors.WHITE70 if dark else ft.Colors.BLACK87
+            txt_color = (ft.Colors.RED_300 if dark else ft.Colors.RED_700) if "(R)" in text else ((ft.Colors.GREEN_300 if dark else ft.Colors.GREEN_800) if text == "True" else (ft.Colors.WHITE70 if dark else ft.Colors.BLACK87))
 
         weight = ft.FontWeight.BOLD if (is_header or is_word_hl or is_dasha_hl or is_step_pri or is_step_asp or text == "True" or token.startswith("H") or len(token) == 2) else ft.FontWeight.NORMAL
-
         return ft.Container(
             content=ft.Text(text, size=11, weight=weight, color=txt_color, text_align=ft.TextAlign.CENTER),
-            bgcolor=bg_color,
-            padding=ft.padding.symmetric(horizontal=3, vertical=5),
-            border_radius=4,
-            width=width,
+            bgcolor=bg_color, padding=ft.padding.symmetric(horizontal=3, vertical=5), border_radius=4, width=width,
             on_click=(lambda e, w=text: on_word_tap(w)) if not is_header else None,
         )
 
     def apply_4step_highlight():
-        step = state["selected_step"]
-        h_num = state["selected_house"]
+        step, h_num = state["selected_step"], state["selected_house"]
         if not step or not h_num or not state["cusps_lords"]:
             return
-
         _, _, csl, _, _ = state["cusps_lords"][h_num - 1]
         csl_stl = state["planets_lords"][csl][1]
         csl_sbl = state["planets_lords"][csl][2]
         csl_sbl_stl = state["planets_lords"][csl_sbl][1]
-
-        if step == 1:
-            target = csl
-            desc = f"Step 1 (CSL of H{h_num}): {target}"
-        elif step == 2:
-            target = csl_stl
-            desc = f"Step 2 (Star Lord of CSL {csl}): {target}"
-        elif step == 3:
-            target = csl_sbl
-            desc = f"Step 3 (Sub Lord of CSL {csl}): {target}"
-        else:
-            target = csl_sbl_stl
-            desc = f"Step 4 (Star Lord of Sub {csl_sbl}): {target}"
-
+        targets = {1: (csl, f"Step 1 (CSL of H{h_num}): {csl}"), 2: (csl_stl, f"Step 2 (Star of {csl}): {csl_stl}"), 3: (csl_sbl, f"Step 3 (Sub of {csl}): {csl_sbl}"), 4: (csl_sbl_stl, f"Step 4 (Star of {csl_sbl}): {csl_sbl_stl}")}
+        target, desc = targets[step]
         aspects = get_western_aspects(target, state["planets_deg"], orb=3.5)
-        state["highlight"] = None
-        state["dasha_planets"] = set()
-        state["dasha_node_key"] = None
-        state["step_primary"] = target
-        state["step_aspects"] = aspects
-
+        state["highlight"], state["dasha_planets"], state["dasha_node_key"] = None, set(), None
+        state["step_primary"], state["step_aspects"] = target, aspects
         asp_str = ", ".join([f"{p} ({a})" for p, a in aspects.items()]) if aspects else "None"
         selected_info.value = f"{desc} [Green] | Aspects: {asp_str}"
 
-    def on_step_click(step_num):
+    def on_step_click(sn):
         dismiss_keyboard()
-        state["selected_step"] = step_num
+        state["selected_step"] = sn
         if state["selected_house"] is None:
             state["selected_house"] = 1
         apply_4step_highlight()
         render_all()
         page.update()
 
-    def on_house_btn_click(h_num):
+    def on_house_btn_click(hn):
         dismiss_keyboard()
-        state["selected_house"] = h_num
+        state["selected_house"] = hn
         if state["selected_step"] is None:
             state["selected_step"] = 1
         apply_4step_highlight()
@@ -531,213 +347,199 @@ def main(page: ft.Page):
         if not state["houses_data"]:
             return
         dark = is_dark_active()
+        step_btns = [ft.ElevatedButton(text=f"Step {s}", bgcolor=ft.Colors.GREEN_700 if state["selected_step"] == s else (ft.Colors.GREY_800 if dark else ft.Colors.BLUE_GREY_100), color=ft.Colors.WHITE if (state["selected_step"] == s or dark) else ft.Colors.BLACK87, on_click=lambda e, sn=s: on_step_click(sn), style=ft.ButtonStyle(padding=ft.padding.symmetric(horizontal=10, vertical=6))) for s in range(1, 5)]
+        r1 = [ft.ElevatedButton(text=f"{h}", width=46, height=34, bgcolor=ft.Colors.INDIGO_600 if state["selected_house"] == h else (ft.Colors.GREY_900 if dark else ft.Colors.INDIGO_50), color=ft.Colors.WHITE if (state["selected_house"] == h or dark) else ft.Colors.INDIGO_900, on_click=lambda e, hn=h: on_house_btn_click(hn), style=ft.ButtonStyle(padding=0)) for h in range(1, 7)]
+        r2 = [ft.ElevatedButton(text=f"{h}", width=46, height=34, bgcolor=ft.Colors.INDIGO_600 if state["selected_house"] == h else (ft.Colors.GREY_900 if dark else ft.Colors.INDIGO_50), color=ft.Colors.WHITE if (state["selected_house"] == h or dark) else ft.Colors.INDIGO_900, on_click=lambda e, hn=h: on_house_btn_click(hn), style=ft.ButtonStyle(padding=0)) for h in range(7, 13)]
+        legend = ft.Row([
+            ft.Container(content=ft.Text("Step", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.GREEN_600, padding=3, border_radius=3),
+            ft.Container(content=ft.Text("Conj", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.ORANGE_700, padding=3, border_radius=3),
+            ft.Container(content=ft.Text("Opp", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.RED_700, padding=3, border_radius=3),
+            ft.Container(content=ft.Text("Trin", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.BLUE_700, padding=3, border_radius=3),
+            ft.Container(content=ft.Text("Squ", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.PURPLE_700, padding=3, border_radius=3),
+            ft.Container(content=ft.Text("Sext", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.TEAL_700, padding=3, border_radius=3),
+        ], spacing=4, wrap=True)
+        four_step_container.controls = [ft.Divider(height=12), ft.Text("4. Sunil Gondhalekar 4-Step Theory", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.GREEN_300 if dark else ft.Colors.GREEN_900), legend, ft.Row(step_btns, spacing=6, wrap=True), ft.Row(r1, spacing=4), ft.Row(r2, spacing=4)]
 
-        step_btns = []
-        for s in range(1, 5):
-            is_sel = (state["selected_step"] == s)
-            step_btns.append(
-                ft.ElevatedButton(
-                    text=f"Step {s}",
-                    bgcolor=ft.Colors.GREEN_700 if is_sel else (ft.Colors.GREY_800 if dark else ft.Colors.BLUE_GREY_100),
-                    color=ft.Colors.WHITE if (is_sel or dark) else ft.Colors.BLACK87,
-                    on_click=lambda e, sn=s: on_step_click(sn),
-                    style=ft.ButtonStyle(padding=ft.padding.symmetric(horizontal=10, vertical=6)),
-                )
-            )
-
-        house_btns_row1 = []
-        house_btns_row2 = []
-        for h in range(1, 13):
-            is_sel = (state["selected_house"] == h)
-            btn = ft.ElevatedButton(
-                text=f"{h}",
-                width=46,
-                height=34,
-                bgcolor=ft.Colors.INDIGO_600 if is_sel else (ft.Colors.GREY_900 if dark else ft.Colors.INDIGO_50),
-                color=ft.Colors.WHITE if (is_sel or dark) else ft.Colors.INDIGO_900,
-                on_click=lambda e, hn=h: on_house_btn_click(hn),
-                style=ft.ButtonStyle(padding=0),
-            )
-            if h <= 6:
-                house_btns_row1.append(btn)
-            else:
-                house_btns_row2.append(btn)
-
-        legend = ft.Row(
-            [
-                ft.Container(content=ft.Text("Step", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.GREEN_600, padding=3, border_radius=3),
-                ft.Container(content=ft.Text("Conj", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.ORANGE_700, padding=3, border_radius=3),
-                ft.Container(content=ft.Text("Opp", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.RED_700, padding=3, border_radius=3),
-                ft.Container(content=ft.Text("Trin", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.BLUE_700, padding=3, border_radius=3),
-                ft.Container(content=ft.Text("Squ", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.PURPLE_700, padding=3, border_radius=3),
-                ft.Container(content=ft.Text("Sext", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.TEAL_700, padding=3, border_radius=3),
-            ],
-            spacing=4,
-            wrap=True,
-        )
-
-        four_step_container.controls = [
-            ft.Divider(height=12),
-            ft.Text("4. Sunil Gondhalekar 4-Step Theory (CSL & Aspects)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.GREEN_300 if dark else ft.Colors.GREEN_900),
-            legend,
-            ft.Row(step_btns, spacing=6, wrap=True),
-            ft.Row(house_btns_row1, spacing=4),
-            ft.Row(house_btns_row2, spacing=4),
-        ]
-
-    # --- 7. VIMSHOTTARI DASHA WITH GLOBAL PLANET HIGHLIGHT ---
     def on_dasha_node_tap(node_key, can_expand):
         dismiss_keyboard()
         lords_chain = node_key.split(">")
         clear_all_highlights()
-        state["dasha_planets"] = set(lords_chain)
-        state["dasha_node_key"] = node_key
-        selected_info.value = f"Dasha Chain Highlighted: {'-'.join(lords_chain)} [Purple]"
-
+        state["dasha_planets"], state["dasha_node_key"] = set(lords_chain), node_key
+        selected_info.value = f"Dasha Highlighted: {'-'.join(lords_chain)} [Purple]"
         if can_expand:
             if node_key in state["expanded_nodes"]:
-                to_remove = [k for k in state["expanded_nodes"] if k == node_key or k.startswith(node_key + ">")]
-                for k in to_remove:
+                for k in [k for k in state["expanded_nodes"] if k == node_key or k.startswith(node_key + ">")]:
                     state["expanded_nodes"].remove(k)
             else:
                 state["expanded_nodes"].add(node_key)
-
         render_all()
         page.update()
 
     def build_dasha_level_ui(periods, level_idx, parent_key, prefix_lords):
         dark = is_dark_active()
         level_names = ["Dasha", "Bhukti", "Antara", "Sookshma", "Prana"]
-        level_colors = (
-            [ft.Colors.INDIGO_200, ft.Colors.TEAL_200, ft.Colors.PURPLE_200, ft.Colors.AMBER_200, ft.Colors.BLUE_GREY_200]
-            if dark else
-            [ft.Colors.INDIGO_900, ft.Colors.TEAL_800, ft.Colors.DEEP_PURPLE_700, ft.Colors.BROWN_700, ft.Colors.BLUE_GREY_800]
-        )
+        level_colors = [ft.Colors.INDIGO_200, ft.Colors.TEAL_200, ft.Colors.PURPLE_200, ft.Colors.AMBER_200, ft.Colors.BLUE_GREY_200] if dark else [ft.Colors.INDIGO_900, ft.Colors.TEAL_800, ft.Colors.DEEP_PURPLE_700, ft.Colors.BROWN_700, ft.Colors.BLUE_GREY_800]
         widgets = []
         now_dt = state["chart_dt"]
-
         for p in periods:
             node_key = f"{parent_key}>{p['lord']}" if parent_key else p["lord"]
             is_expanded = node_key in state["expanded_nodes"]
             is_running = (p["start"] <= now_dt <= p["end"])
-            is_selected_dasha = (state["dasha_node_key"] == node_key)
+            is_sel = (state["dasha_node_key"] == node_key)
             can_expand = (level_idx < 4)
-
             fmt = "%d-%b-%Y" if level_idx <= 1 else ("%d-%b-%y %H:%M" if level_idx == 2 else "%d-%b %H:%M:%S")
-            date_range = f"{p['start'].strftime(fmt)}  →  {p['end'].strftime(fmt)}"
-            chain_label = "-".join(prefix_lords + [p["lord"]])
-            icon_char = ("▼ " if is_expanded else "▶ ") if can_expand else "• "
-
-            if is_selected_dasha:
-                card_bg = ft.Colors.DEEP_PURPLE_900 if dark else ft.Colors.DEEP_PURPLE_100
-                card_border = ft.Colors.PURPLE_300 if dark else ft.Colors.DEEP_PURPLE_600
-            elif is_running:
-                card_bg = "#332B00" if dark else ft.Colors.YELLOW_100
-                card_border = ft.Colors.AMBER_600 if dark else ft.Colors.AMBER_400
-            else:
-                card_bg = ("#181818" if level_idx == 0 else "#101010") if dark else (ft.Colors.GREY_100 if level_idx == 0 else ft.Colors.WHITE)
-                card_border = ft.Colors.GREY_800 if dark else ft.Colors.GREY_300
-
-            row_card = ft.Container(
-                content=ft.Row(
-                    [
-                        ft.Text(f"{icon_char}{chain_label} ({level_names[level_idx][0]})", size=12, weight=ft.FontWeight.BOLD, color=level_colors[level_idx]),
-                        ft.Text(date_range, size=11, color=ft.Colors.WHITE70 if dark else ft.Colors.BLACK87),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                ),
-                bgcolor=card_bg,
-                border=ft.border.all(1, card_border),
-                border_radius=5,
-                padding=ft.padding.symmetric(horizontal=8, vertical=6),
-                margin=ft.margin.only(left=level_idx * 12, top=2, bottom=2),
+            card_bg = (ft.Colors.DEEP_PURPLE_900 if dark else ft.Colors.DEEP_PURPLE_100) if is_sel else (("#332B00" if dark else ft.Colors.YELLOW_100) if is_running else (("#181818" if level_idx == 0 else "#101010") if dark else (ft.Colors.GREY_100 if level_idx == 0 else ft.Colors.WHITE)))
+            card_border = (ft.Colors.PURPLE_300 if dark else ft.Colors.DEEP_PURPLE_600) if is_sel else ((ft.Colors.AMBER_600 if dark else ft.Colors.AMBER_400) if is_running else (ft.Colors.GREY_800 if dark else ft.Colors.GREY_300))
+            widgets.append(ft.Container(
+                content=ft.Row([ft.Text(f"{('▼ ' if is_expanded else '▶ ') if can_expand else '• '}{'-'.join(prefix_lords + [p['lord']])} ({level_names[level_idx][0]})", size=12, weight=ft.FontWeight.BOLD, color=level_colors[level_idx]), ft.Text(f"{p['start'].strftime(fmt)}  →  {p['end'].strftime(fmt)}", size=11, color=ft.Colors.WHITE70 if dark else ft.Colors.BLACK87)], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+                bgcolor=card_bg, border=ft.border.all(1, card_border), border_radius=5, padding=ft.padding.symmetric(horizontal=8, vertical=6), margin=ft.margin.only(left=level_idx * 12, top=2, bottom=2),
                 on_click=lambda e, nk=node_key, ce=can_expand: on_dasha_node_tap(nk, ce),
-            )
-            widgets.append(row_card)
-
+            ))
             if is_expanded and can_expand:
-                sub_periods = generate_sub_periods(p["start"], p["days"], p["lord_idx"])
-                widgets.extend(build_dasha_level_ui(sub_periods, level_idx + 1, node_key, prefix_lords + [p["lord"]]))
-
+                widgets.extend(build_dasha_level_ui(generate_sub_periods(p["start"], p["days"], p["lord_idx"]), level_idx + 1, node_key, prefix_lords + [p["lord"]]))
         return widgets
 
     def render_vimshottari():
         if not state["mahadashas"]:
             return
         dark = is_dark_active()
-        tree_controls = build_dasha_level_ui(state["mahadashas"], 0, "", [])
-        vimshottari_container.controls = [
-            ft.Divider(height=15),
-            ft.Text("5. Vimshottari Dasha (Tap Period to Highlight & Expand)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.PURPLE_200 if dark else ft.Colors.DEEP_PURPLE_800),
-            ft.Text("Levels: Dasha (D) > Bhukti (B) > Antara (A) > Sookshma (S) > Prana (P)", size=11, color=ft.Colors.GREY_400 if dark else ft.Colors.GREY_700),
-            ft.Column(tree_controls, spacing=2),
-        ]
+        vimshottari_container.controls = [ft.Divider(height=15), ft.Text("5. Vimshottari Dasha (Tap Period to Highlight)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.PURPLE_200 if dark else ft.Colors.DEEP_PURPLE_800), ft.Column(build_dasha_level_ui(state["mahadashas"], 0, "", []), spacing=2)]
 
-    # --- 5. FREEZE FIRST COLUMN HELPER ---
     def build_frozen_table(headers, widths, data_rows, row_border_color, dark):
         frozen_col = [make_cell(headers[0], True, widths[0])]
         scroll_rows = [ft.Row([make_cell(h, True, w) for h, w in zip(headers[1:], widths[1:])], spacing=2)]
-
         for row in data_rows:
-            frozen_col.append(
-                ft.Container(
-                    content=make_cell(row[0], False, widths[0]),
-                    border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))
-                )
-            )
-            scroll_rows.append(
-                ft.Container(
-                    content=ft.Row([make_cell(val, False, w) for val, w in zip(row[1:], widths[1:])], spacing=2),
-                    border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))
-                )
-            )
-
-        frozen_container = ft.Container(
-            content=ft.Column(frozen_col, spacing=0),
-            border=ft.border.only(right=ft.BorderSide(1.5, ft.Colors.INDIGO_400 if dark else ft.Colors.INDIGO_200)),
-            padding=ft.padding.only(right=2),
-        )
-        scrollable_part = ft.Row([ft.Column(scroll_rows, spacing=0)], scroll=ft.ScrollMode.ALWAYS, expand=True)
-        return ft.Row([frozen_container, scrollable_part], spacing=2, vertical_alignment=ft.CrossAxisAlignment.START)
+            frozen_col.append(ft.Container(content=make_cell(row[0], False, widths[0]), border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))))
+            scroll_rows.append(ft.Container(content=ft.Row([make_cell(val, False, w) for val, w in zip(row[1:], widths[1:])], spacing=2), border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))))
+        return ft.Row([ft.Container(content=ft.Column(frozen_col, spacing=0), border=ft.border.only(right=ft.BorderSide(1.5, ft.Colors.INDIGO_400 if dark else ft.Colors.INDIGO_200)), padding=ft.padding.only(right=2)), ft.Row([ft.Column(scroll_rows, spacing=0)], scroll=ft.ScrollMode.ALWAYS, expand=True)], spacing=2, vertical_alignment=ft.CrossAxisAlignment.START)
 
     def render_tables():
         if not state["houses_data"] or not state["planets_data"]:
             return
         dark = is_dark_active()
-        row_border_color = ft.Colors.GREY_800 if dark else ft.Colors.GREY_300
+        rb = ft.Colors.GREY_800 if dark else ft.Colors.GREY_300
+        rp_table_container.controls = [ft.Text("1. Horary Ruling Planets" if state["is_horary"] else "1. Ruling Planets (RP)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800), build_frozen_table(["Factor", "SGL", "STL", "SBL", "SSL"], [105, 42, 42, 42, 42], state["rp_data"], rb, dark), ft.Divider(height=10, color=ft.Colors.TRANSPARENT)]
+        houses_table_container.controls = [ft.Text("2. Horary Placidus Houses" if state["is_horary"] else "2. Placidus Houses", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"], [48, 42, 74, 38, 38, 38, 38, 38], state["houses_data"], rb, dark)]
+        planets_table_container.controls = [ft.Divider(height=12, color=ft.Colors.TRANSPARENT), ft.Text("3. Planets Positions", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["Planet", "Occ", "Position", "Sign", "PS", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], [54, 42, 74, 42, 42, 68, 68, 38, 38, 38, 38, 38], state["planets_data"], rb, dark)]
 
-        rp_title = "1. Horary Ruling Planets (RP)" if state["is_horary"] else "1. Ruling Planets (RP)"
-        rp_headers = ["Factor", "SGL", "STL", "SBL", "SSL"]
-        rp_widths = [105, 42, 42, 42, 42]
-        rp_table = build_frozen_table(rp_headers, rp_widths, state["rp_data"], row_border_color, dark)
-        rp_table_container.controls = [
-            ft.Text(rp_title, size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800),
-            rp_table,
-            ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
-        ]
-
-        h_title = "2. Horary Placidus Houses" if state["is_horary"] else "2. Placidus Houses (Frozen House Column)"
-        h_headers = ["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"]
-        h_widths = [48, 42, 74, 38, 38, 38, 38, 38]
-        h_table = build_frozen_table(h_headers, h_widths, state["houses_data"], row_border_color, dark)
-        houses_table_container.controls = [
-            ft.Text(h_title, size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800),
-            h_table,
-        ]
-
-        p_headers = ["Planet", "Occ", "Position", "Sign", "PS", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"]
-        p_widths = [54, 42, 74, 42, 42, 68, 68, 38, 38, 38, 38, 38]
-        p_table = build_frozen_table(p_headers, p_widths, state["planets_data"], row_border_color, dark)
-        planets_table_container.controls = [
-            ft.Divider(height=12, color=ft.Colors.TRANSPARENT),
-            ft.Text("3. Planets Positions (Frozen Planet Column)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800),
-            p_table,
+    def render_timeline():
+        td = state["timeline_data"]
+        if not td:
+            timeline_container.controls = []
+            return
+        dark = is_dark_active()
+        rb = ft.Colors.GREY_800 if dark else ft.Colors.GREY_300
+        p_rows = [ft.Row([make_cell(h, True, w) for h, w in zip(["Planet", "Degree", "SGL-STL-SBL"], [55, 76, 85])], spacing=2)]
+        for pr in td["planets_summary"]:
+            p_rows.append(ft.Container(content=ft.Row([make_cell(v, False, w) for v, w in zip(pr, [55, 76, 85])], spacing=2), border=ft.border.only(bottom=ft.BorderSide(1, rb))))
+        headers = ["Time", "Lagna (SGL-STL-SBL)"] + [f"H{i}" for i in range(1, 13)]
+        widths = [64, 155] + [36] * 12
+        t_table = build_frozen_table(headers, widths, td["rows"], rb, dark)
+        timeline_container.controls = [
+            ft.Divider(height=15),
+            ft.Text(f"6. Lagna CSL Changes (±{td['span_minutes']}m | {td['total_changes']} Transitions)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.AMBER_300 if dark else ft.Colors.ORANGE_900),
+            ft.Text("Planets Reference at Base Time:", size=12, weight=ft.FontWeight.BOLD),
+            ft.Row([ft.Column(p_rows, spacing=0)], scroll=ft.ScrollMode.ALWAYS),
+            ft.Divider(height=6, color=ft.Colors.TRANSPARENT),
+            t_table,
         ]
 
     def render_all():
         render_tables()
         render_4step_panel()
         render_vimshottari()
+        render_timeline()
+
+    # --- SAVE & LOAD COMPRESSED OFFLINE CHARTS (.kpz ~1.2 KB) ---
+    save_name_input = ft.TextField(label="Chart Name", hint_text="e.g. Ramesh Birth / Horary 108")
+
+    def confirm_save_chart(e):
+        if not state["houses_data"]:
+            return
+        raw_name = save_name_input.value.strip() or f"Chart_{selected_date_state['date']}"
+        safe_name = re.sub(r'[^a-zA-Z0-9_\- ]', '', raw_name).strip().replace(" ", "_")
+        fpath = os.path.join(get_save_dir(), f"{safe_name}.kpz")
+        save_obj = {
+            "title": raw_name, "lat": lat_input.value, "lon": lon_input.value,
+            "date": selected_date_state["date"], "time": f"{hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value}",
+            "ayanamsa": state["ayanamsa"], "moon_deg": state["moon_deg"],
+            "is_horary": state["is_horary"], "horary_num": state["horary_num"],
+            "rp_data": state["rp_data"], "houses_data": state["houses_data"], "planets_data": state["planets_data"],
+            "planets_deg": state["planets_deg"], "planets_lords": state["planets_lords"], "cusps_lords": state["cusps_lords"],
+        }
+        with gzip.open(fpath, "wt", encoding="utf-8") as f:
+            json.dump(save_obj, f, separators=(",", ":"))
+        kb = round(os.path.getsize(fpath) / 1024.0, 2)
+        page.close(save_dialog)
+        status_text.value = f"Saved '{raw_name}' ({kb} KB) Offline!"
+        page.update()
+
+    save_dialog = ft.AlertDialog(
+        title=ft.Text("Save Chart Offline (~1 KB)"),
+        content=save_name_input,
+        actions=[ft.TextButton("Cancel", on_click=lambda e: page.close(save_dialog)), ft.ElevatedButton("Save", on_click=confirm_save_chart)],
+    )
+
+    def open_save_dialog(e):
+        dismiss_keyboard()
+        if not state["houses_data"]:
+            status_text.value = "Generate a chart first before saving!"
+            page.update()
+            return
+        save_name_input.value = f"Horary_{state['horary_num']}_{selected_date_state['date']}" if state["is_horary"] else f"Chart_{selected_date_state['date']}_{hour_dropdown.value}{min_dropdown.value}"
+        page.open(save_dialog)
+
+    saved_list_col = ft.Column(scroll=ft.ScrollMode.AUTO, height=300)
+    saved_dialog = ft.AlertDialog(title=ft.Text("Saved Offline Charts"), content=saved_list_col, actions=[ft.TextButton("Close", on_click=lambda e: page.close(saved_dialog))])
+
+    def load_saved_file(fpath):
+        try:
+            with gzip.open(fpath, "rt", encoding="utf-8") as f:
+                data = json.load(f)
+            dt_ist = datetime.strptime(f"{data['date']} {data['time']}", "%Y-%m-%d %H:%M:%S")
+            lat_input.value, lon_input.value = str(data["lat"]), str(data["lon"])
+            selected_date_state["date"], date_btn.text = data["date"], f"Date: {data['date']}"
+            hh, mm, ss = data["time"].split(":")
+            hour_dropdown.value, min_dropdown.value, sec_dropdown.value = hh, mm, ss
+            state["is_horary"], state["horary_num"] = data.get("is_horary", False), data.get("horary_num")
+            horary_input.value = str(state["horary_num"]) if state["horary_num"] else ""
+            state["rp_data"], state["houses_data"], state["planets_data"] = data["rp_data"], data["houses_data"], data["planets_data"]
+            state["planets_deg"], state["planets_lords"], state["cusps_lords"] = data["planets_deg"], data["planets_lords"], data["cusps_lords"]
+            state["moon_deg"], state["ayanamsa"], state["chart_dt"] = data["moon_deg"], data["ayanamsa"], dt_ist
+            state["mahadashas"] = get_mahadashas(data["moon_deg"], dt_ist)
+            state["expanded_nodes"], state["timeline_data"] = set(), None
+            clear_all_highlights()
+            horary_banner.content.value = f"KP HORARY MODE — Number #{state['horary_num']}"
+            horary_banner.visible = state["is_horary"]
+            status_text.value = f"Loaded Offline: {data.get('title')} ({data['date']} {data['time']})"
+            page.close(saved_dialog)
+            render_all()
+            page.update()
+        except Exception as ex:
+            status_text.value = f"Load Error: {str(ex)}"
+            page.update()
+
+    def delete_saved_file(fpath):
+        if os.path.exists(fpath):
+            os.remove(fpath)
+        open_saved_list(None)
+
+    def open_saved_list(e):
+        dismiss_keyboard()
+        sdir = get_save_dir()
+        files = sorted([f for f in os.listdir(sdir) if f.endswith(".kpz")], reverse=True)
+        saved_list_col.controls = []
+        if not files:
+            saved_list_col.controls.append(ft.Text("No saved charts yet."))
+        else:
+            for fn in files:
+                fp = os.path.join(sdir, fn)
+                kb = round(os.path.getsize(fp) / 1024.0, 2)
+                saved_list_col.controls.append(ft.Row([
+                    ft.TextButton(text=f"{fn[:-4]} ({kb} KB)", on_click=lambda e, p=fp: load_saved_file(p), expand=True),
+                    ft.IconButton(icon=ft.Icons.DELETE, icon_color=ft.Colors.RED_400, on_click=lambda e, p=fp: delete_saved_file(p)),
+                ]))
+        page.open(saved_dialog)
 
     def calculate_chart(e):
         dismiss_keyboard()
@@ -746,68 +548,40 @@ def main(page: ft.Page):
             horary_val = None
             if horary_raw != "":
                 if not horary_raw.isdigit() or not (1 <= int(horary_raw) <= 249):
-                    status_text.value = "Error: Horary Number must be between 1 and 249!"
+                    status_text.value = "Error: Horary Number must be 1 to 249!"
                     page.update()
                     return
                 horary_val = int(horary_raw)
 
             loading_ring.visible = True
-            status_text.value = "Connecting to Swiss Ephemeris Server... (Wait 20s if waking up)"
+            status_text.value = "Connecting to Swiss Ephemeris Server..."
             page.update()
 
-            lat = float(lat_input.value.strip())
-            lon = float(lon_input.value.strip())
+            lat, lon = float(lat_input.value.strip()), float(lon_input.value.strip())
             date_str = selected_date_state["date"]
             time_str = f"{hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value}"
             dt_ist = datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M:%S")
 
-            payload = json.dumps({
-                "lat": lat,
-                "lon": lon,
-                "date": date_str,
-                "time": time_str,
-                "ayanamsa_type": ayanamsa_dropdown.value,
-                "node_type": node_dropdown.value,
-                "use_geocentric": geocentric_switch.value,
-                "horary_num": horary_val,
-            }).encode("utf-8")
-
-            req = urllib.request.Request(
-                API_URL,
-                data=payload,
-                headers={"Content-Type": "application/json"},
-                method="POST"
-            )
-
+            payload = json.dumps({"lat": lat, "lon": lon, "date": date_str, "time": time_str, "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "horary_num": horary_val}).encode("utf-8")
+            req = urllib.request.Request(API_URL, data=payload, headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(req, timeout=45) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
 
-            state["is_horary"] = data.get("is_horary", False)
-            state["rp_data"] = data["rp_data"]
-            state["houses_data"] = data["houses_data"]
-            state["planets_data"] = data["planets_data"]
-            state["planets_deg"] = data["planets_deg"]
-            state["planets_lords"] = data["planets_lords"]
-            state["cusps_lords"] = data["cusps_lords"]
+            state["is_horary"], state["horary_num"] = data.get("is_horary", False), horary_val
+            state["rp_data"], state["houses_data"], state["planets_data"] = data["rp_data"], data["houses_data"], data["planets_data"]
+            state["planets_deg"], state["planets_lords"], state["cusps_lords"] = data["planets_deg"], data["planets_lords"], data["cusps_lords"]
+            state["moon_deg"], state["ayanamsa"], state["chart_dt"] = data["moon_deg"], data["ayanamsa"], dt_ist
             state["mahadashas"] = get_mahadashas(data["moon_deg"], dt_ist)
-            state["chart_dt"] = dt_ist
             state["expanded_nodes"] = set()
             clear_all_highlights()
 
-            if state["is_horary"]:
-                horary_banner.content.value = f"KP HORARY MODE ACTIVE — Number #{horary_val}"
-                horary_banner.visible = True
-            else:
-                horary_banner.visible = False
+            horary_banner.content.value = f"KP HORARY MODE ACTIVE — Number #{horary_val}"
+            horary_banner.visible = state["is_horary"]
 
-            ayanamsa = data["ayanamsa"]
-            ayan_d = int(ayanamsa)
-            ayan_m = int((ayanamsa - ayan_d) * 60)
-            ayan_s = round((((ayanamsa - ayan_d) * 60) - ayan_m) * 60, 2)
-            mode_tag = f"Horary #{horary_val}" if state["is_horary"] else "Natal/Transit"
-            status_text.value = f"[{mode_tag}] Ayanamsa: {ayan_d:02d}°{ayan_m:02d}'{ayan_s:05.2f}\" | {date_str} {time_str}"
-            selected_info.value = "Data Loaded! Tap any cell, Dasha period, or 4-Step Theory."
-
+            ayan = data["ayanamsa"]
+            ad, am = int(ayan), int((ayan - int(ayan)) * 60)
+            as_sec = round((((ayan - ad) * 60) - am) * 60, 2)
+            status_text.value = f"[{'Horary #' + str(horary_val) if state['is_horary'] else 'Natal/Transit'}] Ayanamsa: {ad:02d}°{am:02d}'{as_sec:05.2f}\""
             render_all()
         except Exception as ex:
             status_text.value = f"Error: {str(ex)}"
@@ -815,53 +589,52 @@ def main(page: ft.Page):
             loading_ring.visible = False
             page.update()
 
-    go_btn = ft.ElevatedButton(
-        text="Go to Houses and Planets",
-        icon=ft.Icons.CLOUD_SYNC,
-        bgcolor=ft.Colors.INDIGO_700,
-        color=ft.Colors.WHITE,
-        on_click=calculate_chart,
-        width=260,
-        height=45
-    )
+    def fetch_csl_timeline(span_mins):
+        dismiss_keyboard()
+        try:
+            loading_ring.visible = True
+            status_text.value = f"Calculating Lagna CSL transitions (±{span_mins} mins)..."
+            page.update()
+            payload = json.dumps({"lat": float(lat_input.value.strip()), "lon": float(lon_input.value.strip()), "date": selected_date_state["date"], "time": f"{hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value}", "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "span_minutes": span_mins}).encode("utf-8")
+            req = urllib.request.Request(TIMELINE_API_URL, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                state["timeline_data"] = json.loads(resp.read().decode("utf-8"))
+            status_text.value = f"Lagna CSL Table Ready: {state['timeline_data']['total_changes']} transitions (±{span_mins}m)"
+            render_timeline()
+        except Exception as ex:
+            status_text.value = f"Timeline Error: {str(ex)}"
+        finally:
+            loading_ring.visible = False
+            page.update()
+
+    go_btn = ft.ElevatedButton(text="Go to Houses & Planets", icon=ft.Icons.CLOUD_SYNC, bgcolor=ft.Colors.INDIGO_700, color=ft.Colors.WHITE, on_click=calculate_chart, expand=True, height=42)
+    save_btn = ft.ElevatedButton(text="Save", icon=ft.Icons.SAVE, bgcolor=ft.Colors.TEAL_700, color=ft.Colors.WHITE, on_click=open_save_dialog, height=38)
+    load_btn = ft.ElevatedButton(text="Saved", icon=ft.Icons.FOLDER_OPEN, bgcolor=ft.Colors.BLUE_GREY_700, color=ft.Colors.WHITE, on_click=open_saved_list, height=38)
+    csl_30m_btn = ft.ElevatedButton(text="Lagna CSL (±30m)", icon=ft.Icons.TIMELINE, bgcolor=ft.Colors.DEEP_ORANGE_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(30), expand=True, height=38)
+    csl_12h_btn = ft.ElevatedButton(text="Lagna CSL (±12h)", icon=ft.Icons.SCHEDULE, bgcolor=ft.Colors.BROWN_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(720), expand=True, height=38)
 
     apply_theme_colors()
 
-    main_scroll_view = ft.Column(
-        [
-            dummy_focus,
-            app_title,
-            ft.Container(content=theme_selector, alignment=ft.alignment.center, padding=ft.padding.only(bottom=4)),
-            city_dropdown,
-            ft.Row([location_search_input, search_loc_btn], spacing=6),
-            ft.Row([lat_input, lon_input], spacing=8),
-            ft.Row([date_btn], spacing=8),
-            ft.Row([hour_dropdown, min_dropdown, sec_dropdown], spacing=6),
-            ft.Row([ayanamsa_dropdown, node_dropdown], spacing=8),
-            ft.Row([horary_input, clear_horary_btn, geocentric_switch], spacing=6),
-            ft.Row([go_btn, loading_ring], alignment=ft.MainAxisAlignment.CENTER, spacing=10),
-            horary_banner,
-            status_text,
-            selected_info,
-            ft.Divider(),
-            rp_table_container,
-            houses_table_container,
-            planets_table_container,
-            four_step_container,
-            vimshottari_container,
-        ],
-        scroll=ft.ScrollMode.AUTO,
-        expand=True,
-    )
+    main_scroll_view = ft.Column([
+        dummy_focus, app_title,
+        ft.Container(content=theme_selector, alignment=ft.alignment.center, padding=ft.padding.only(bottom=4)),
+        city_dropdown,
+        ft.Row([location_search_input, search_loc_btn], spacing=6),
+        ft.Row([lat_input, lon_input], spacing=8),
+        ft.Row([date_btn], spacing=8),
+        ft.Row([hour_dropdown, min_dropdown, sec_dropdown], spacing=6),
+        ft.Row([ayanamsa_dropdown, node_dropdown], spacing=8),
+        ft.Row([horary_input, clear_horary_btn, geocentric_switch], spacing=6),
+        ft.Row([go_btn, loading_ring], alignment=ft.MainAxisAlignment.CENTER, spacing=8),
+        ft.Row([save_btn, load_btn, csl_30m_btn, csl_12h_btn], spacing=6, wrap=True),
+        horary_banner, status_text, selected_info, ft.Divider(),
+        rp_table_container, houses_table_container, planets_table_container,
+        four_step_container, vimshottari_container, timeline_container,
+    ], scroll=ft.ScrollMode.AUTO, expand=True)
 
-    page.add(
-        ft.SafeArea(
-            content=ft.GestureDetector(
-                content=main_scroll_view,
-                on_tap=dismiss_keyboard,
-            ),
-            expand=True,
-        )
-    )
+    page.add(ft.SafeArea(content=ft.GestureDetector(content=main_scroll_view, on_tap=dismiss_keyboard), expand=True))
 
 ft.app(target=main)
+
+
+
