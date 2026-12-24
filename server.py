@@ -2,11 +2,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from datetime import datetime, timedelta
+import math
 import swisseph as swe
 
 app = FastAPI(title="KP Astrology Pro Swiss Ephemeris API")
 
-# Android App నుండి వచ్చే రిక్వెస్ట్‌లను అనుమతించడానికి CORS సెట్టింగ్
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -26,11 +26,26 @@ class ChartRequest(BaseModel):
     lon: float
     date: str       # YYYY-MM-DD
     time: str       # HH:MM:SS (IST)
-    ayanamsa_type: str = "KP_NEW"   # "KP_NEW" or "KP_OLD"
+    ayanamsa_type: str = "KP_NKPA"  # "KP_NKPA", "KP_NEW", "KP_OLD"
     node_type: str = "MEAN"         # "MEAN" or "TRUE"
+    use_geocentric: bool = True     # RVA/KP StarOne match
 
 def norm360(d):
     return d % 360.0
+
+def to_geocentric_lat(geo_lat_deg):
+    # WGS84 Geocentric Latitude conversion used in KP StarOne / RVA
+    e2 = 0.00669437999014
+    rad = math.radians(geo_lat_deg)
+    geoc_rad = math.atan((1.0 - e2) * math.tan(rad))
+    return math.degrees(geoc_rad)
+
+def calc_nkpa_ayanamsa(jd_ut):
+    # Newcomb's KP Ayanamsa (RVA / KP New formula: Epoch 1900-04-15, 50.2388475"/yr)
+    jd_1900 = swe.julday(1900, 4, 15, 0.0)
+    years_diff = (jd_ut - jd_1900) / 365.2421988
+    ayan = 22.36241667 + (years_diff * 50.2388475) / 3600.0
+    return ayan
 
 def format_dms_only(deg):
     deg = norm360(deg)
@@ -59,7 +74,6 @@ def get_kp_lords_5(deg):
     star_lord = DASHA_LORDS[star_lord_idx]
     rem_nak = total_mins % 800.0
 
-    # Level 3: Sub Lord
     sub_lord, sub_start, sub_span, sub_lord_idx = "", 0.0, 0.0, 0
     for i in range(9):
         idx = (star_lord_idx + i) % 9
@@ -69,7 +83,6 @@ def get_kp_lords_5(deg):
             break
         sub_start += span
 
-    # Level 4: Sub-Sub Lord (SSL)
     rem_sub = rem_nak - sub_start
     ss_lord, ss_start, ss_span, ss_lord_idx = "", 0.0, 0.0, 0
     for i in range(9):
@@ -80,7 +93,6 @@ def get_kp_lords_5(deg):
             break
         ss_start += span
 
-    # Level 5: Sub-Sub-Sub Lord (SSSL)
     rem_ss = rem_sub - ss_start
     sss_lord, sss_start = "", 0.0
     for i in range(9):
@@ -107,7 +119,7 @@ def get_house_for_planet(p_deg, cusps):
 
 @app.get("/")
 def health_check():
-    return {"status": "online", "engine": "Swiss Ephemeris KP Pro"}
+    return {"status": "online", "engine": "Swiss Ephemeris KP Pro v2 (RVA NKPA Ready)"}
 
 @app.post("/calculate")
 def calculate_kp(req: ChartRequest):
@@ -117,17 +129,25 @@ def calculate_kp(req: ChartRequest):
         hour_dec = dt_utc.hour + dt_utc.minute / 60.0 + dt_utc.second / 3600.0
         jd_ut = swe.julday(dt_utc.year, dt_utc.month, dt_utc.day, hour_dec)
 
-        # Ayanamsa Selection
-        if req.ayanamsa_type == "KP_OLD":
-            swe.set_sid_mode(swe.SIDM_KRISHNAMURTI)
+        calc_lat = to_geocentric_lat(req.lat) if req.use_geocentric else req.lat
+
+        if req.ayanamsa_type == "KP_NKPA":
+            ayanamsa = calc_nkpa_ayanamsa(jd_ut)
+            cusps_trop, _ = swe.houses_ex(jd_ut, calc_lat, req.lon, b'P', 0)
+            cusps = [norm360(c - ayanamsa) for c in cusps_trop[:12]]
+            flags = swe.FLG_MOSEPH | swe.FLG_SPEED
+            use_manual_ayan = True
         else:
-            swe.set_sid_mode(swe.SIDM_KRISHNAMURTI_VP291)
+            if req.ayanamsa_type == "KP_OLD":
+                swe.set_sid_mode(swe.SIDM_KRISHNAMURTI)
+            else:
+                swe.set_sid_mode(swe.SIDM_KRISHNAMURTI_VP291)
+            ayanamsa = swe.get_ayanamsa_ut(jd_ut)
+            cusps_tuple, _ = swe.houses_ex(jd_ut, calc_lat, req.lon, b'P', swe.FLG_SIDEREAL)
+            cusps = list(cusps_tuple[:12])
+            flags = swe.FLG_MOSEPH | swe.FLG_SIDEREAL | swe.FLG_SPEED
+            use_manual_ayan = False
 
-        ayanamsa = swe.get_ayanamsa_ut(jd_ut)
-        cusps_tuple, _ = swe.houses_ex(jd_ut, req.lat, req.lon, b'P', swe.FLG_SIDEREAL)
-        cusps = list(cusps_tuple[:12])
-
-        flags = swe.FLG_MOSEPH | swe.FLG_SIDEREAL | swe.FLG_SPEED
         rahu_id = swe.TRUE_NODE if req.node_type == "TRUE" else swe.MEAN_NODE
 
         p_ids = {
@@ -139,7 +159,8 @@ def calculate_kp(req: ChartRequest):
         planets = {}
         for name, pid in p_ids.items():
             xx, _ = swe.calc_ut(jd_ut, pid, flags)
-            planets[name] = (norm360(xx[0]), xx[3] < 0)
+            lon_val = norm360(xx[0] - ayanamsa) if use_manual_ayan else norm360(xx[0])
+            planets[name] = (lon_val, xx[3] < 0)
 
         ra_lon, ra_ret = planets["Ra"]
         planets["Ke"] = (norm360(ra_lon + 180.0), ra_ret)
