@@ -99,7 +99,7 @@ def main(page: ft.Page):
         return page.platform_brightness == ft.Brightness.DARK
 
     app_title = ft.Text("KP Astrology Pro (Swiss Ephemeris)", size=17, weight=ft.FontWeight.BOLD)
-    status_text = ft.Text("Ready (RVA NKPA & Swiss Ephemeris)", size=12, weight=ft.FontWeight.W_500)
+    status_text = ft.Text("Ready (RVA NKPA & KP Horary 1-249)", size=12, weight=ft.FontWeight.W_500)
     selected_info = ft.Text("Tap any Planet/House, Dasha period, or 4-Step Theory below.", size=12, italic=True)
     loading_ring = ft.ProgressRing(width=20, height=20, stroke_width=2, visible=False)
 
@@ -156,7 +156,7 @@ def main(page: ft.Page):
     lon_input = ft.TextField(label="Longitude", value="72.8692", expand=True, dense=True)
     location_search_input = ft.TextField(
         label="Search City or Paste Google Maps Link / Coords",
-        hint_text="e.g. Tirupati or 13.6288, 79.4192",
+        hint_text="e.g. Vijayawada or 16.5062, 80.6480",
         expand=True,
         dense=True,
     )
@@ -185,7 +185,6 @@ def main(page: ft.Page):
             page.update()
             return
 
-        # Case A: Google Maps URL with @lat,lon or q=lat,lon or plain "lat, lon"
         coord_match = re.search(r'(@|q=|ll=|place/[^/]+/@)?(-?\d{1,2}\.\d+)[,\s]+(-?\d{1,3}\.\d+)', query)
         if coord_match:
             lat_val, lon_val = coord_match.group(2), coord_match.group(3)
@@ -196,7 +195,6 @@ def main(page: ft.Page):
             page.update()
             return
 
-        # Case B: Short Google Maps link (maps.app.goo.gl) -> Expand redirect
         if "goo.gl" in query or "maps.app" in query or query.startswith("http"):
             try:
                 status_text.value = "Resolving Google Maps link..."
@@ -217,7 +215,6 @@ def main(page: ft.Page):
                 page.update()
                 return
 
-        # Case C: Online City Name Search (OpenStreetMap Nominatim)
         try:
             status_text.value = f"Searching '{query}' online..."
             page.update()
@@ -337,6 +334,35 @@ def main(page: ft.Page):
         on_change=lambda e: dismiss_keyboard(),
     )
 
+    # --- 8. KP HORARY NUMBER INPUT (BY DEFAULT EMPTY = NORMAL CHART) ---
+    horary_input = ft.TextField(
+        label="Horary No (1-249)",
+        hint_text="Leave empty for Normal Chart",
+        value="",
+        keyboard_type=ft.KeyboardType.NUMBER,
+        expand=True,
+        dense=True,
+    )
+
+    def clear_horary(e):
+        dismiss_keyboard()
+        horary_input.value = ""
+        page.update()
+
+    clear_horary_btn = ft.IconButton(
+        icon=ft.Icons.CLEAR,
+        tooltip="Clear Horary Number (Switch to Normal Mode)",
+        on_click=clear_horary,
+    )
+
+    horary_banner = ft.Container(
+        content=ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+        bgcolor=ft.Colors.TEAL_700,
+        padding=ft.padding.symmetric(horizontal=10, vertical=6),
+        border_radius=6,
+        visible=False,
+    )
+
     state = {
         "highlight": None,
         "dasha_planets": set(),
@@ -354,6 +380,7 @@ def main(page: ft.Page):
         "mahadashas": [],
         "expanded_nodes": set(),
         "chart_dt": datetime.now(),
+        "is_horary": False,
     }
 
     rp_table_container = ft.Column()
@@ -679,20 +706,22 @@ def main(page: ft.Page):
         dark = is_dark_active()
         row_border_color = ft.Colors.GREY_800 if dark else ft.Colors.GREY_300
 
+        rp_title = "1. Horary Ruling Planets (RP)" if state["is_horary"] else "1. Ruling Planets (RP)"
         rp_headers = ["Factor", "SGL", "STL", "SBL", "SSL"]
-        rp_widths = [82, 42, 42, 42, 42]
+        rp_widths = [105, 42, 42, 42, 42]
         rp_table = build_frozen_table(rp_headers, rp_widths, state["rp_data"], row_border_color, dark)
         rp_table_container.controls = [
-            ft.Text("1. Ruling Planets (RP)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800),
+            ft.Text(rp_title, size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800),
             rp_table,
             ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
         ]
 
+        h_title = "2. Horary Placidus Houses" if state["is_horary"] else "2. Placidus Houses (Frozen House Column)"
         h_headers = ["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"]
         h_widths = [48, 42, 74, 38, 38, 38, 38, 38]
         h_table = build_frozen_table(h_headers, h_widths, state["houses_data"], row_border_color, dark)
         houses_table_container.controls = [
-            ft.Text("2. Placidus Houses (Frozen House Column)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800),
+            ft.Text(h_title, size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800),
             h_table,
         ]
 
@@ -713,6 +742,15 @@ def main(page: ft.Page):
     def calculate_chart(e):
         dismiss_keyboard()
         try:
+            horary_raw = horary_input.value.strip()
+            horary_val = None
+            if horary_raw != "":
+                if not horary_raw.isdigit() or not (1 <= int(horary_raw) <= 249):
+                    status_text.value = "Error: Horary Number must be between 1 and 249!"
+                    page.update()
+                    return
+                horary_val = int(horary_raw)
+
             loading_ring.visible = True
             status_text.value = "Connecting to Swiss Ephemeris Server... (Wait 20s if waking up)"
             page.update()
@@ -731,6 +769,7 @@ def main(page: ft.Page):
                 "ayanamsa_type": ayanamsa_dropdown.value,
                 "node_type": node_dropdown.value,
                 "use_geocentric": geocentric_switch.value,
+                "horary_num": horary_val,
             }).encode("utf-8")
 
             req = urllib.request.Request(
@@ -743,6 +782,7 @@ def main(page: ft.Page):
             with urllib.request.urlopen(req, timeout=45) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
 
+            state["is_horary"] = data.get("is_horary", False)
             state["rp_data"] = data["rp_data"]
             state["houses_data"] = data["houses_data"]
             state["planets_data"] = data["planets_data"]
@@ -754,11 +794,18 @@ def main(page: ft.Page):
             state["expanded_nodes"] = set()
             clear_all_highlights()
 
+            if state["is_horary"]:
+                horary_banner.content.value = f"KP HORARY MODE ACTIVE — Number #{horary_val}"
+                horary_banner.visible = True
+            else:
+                horary_banner.visible = False
+
             ayanamsa = data["ayanamsa"]
             ayan_d = int(ayanamsa)
             ayan_m = int((ayanamsa - ayan_d) * 60)
             ayan_s = round((((ayanamsa - ayan_d) * 60) - ayan_m) * 60, 2)
-            status_text.value = f"Ayanamsa: {ayan_d:02d}°{ayan_m:02d}'{ayan_s:05.2f}\" | {date_str} {time_str}"
+            mode_tag = f"Horary #{horary_val}" if state["is_horary"] else "Natal/Transit"
+            status_text.value = f"[{mode_tag}] Ayanamsa: {ayan_d:02d}°{ayan_m:02d}'{ayan_s:05.2f}\" | {date_str} {time_str}"
             selected_info.value = "Data Loaded! Tap any cell, Dasha period, or 4-Step Theory."
 
             render_all()
@@ -791,8 +838,9 @@ def main(page: ft.Page):
             ft.Row([date_btn], spacing=8),
             ft.Row([hour_dropdown, min_dropdown, sec_dropdown], spacing=6),
             ft.Row([ayanamsa_dropdown, node_dropdown], spacing=8),
-            geocentric_switch,
+            ft.Row([horary_input, clear_horary_btn, geocentric_switch], spacing=6),
             ft.Row([go_btn, loading_ring], alignment=ft.MainAxisAlignment.CENTER, spacing=10),
+            horary_banner,
             status_text,
             selected_info,
             ft.Divider(),
@@ -806,7 +854,6 @@ def main(page: ft.Page):
         expand=True,
     )
 
-    # Wrap in SafeArea + GestureDetector for Status Bar clearance & Keyboard auto-dismiss
     page.add(
         ft.SafeArea(
             content=ft.GestureDetector(
