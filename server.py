@@ -41,10 +41,10 @@ def to_geocentric_lat(geo_lat_deg):
     return math.degrees(geoc_rad)
 
 def calc_nkpa_ayanamsa(jd_ut):
-    # Newcomb's KP Ayanamsa (RVA / KP New formula: Epoch 1900-04-15, 50.2388475"/yr)
-    jd_1900 = swe.julday(1900, 4, 15, 0.0)
+    # Exact RVA / KP StarOne NKPA Formula (Matches 24°08'36.66" in Dec 2026)
+    jd_1900 = swe.julday(1900, 1, 1, 0.0)
     years_diff = (jd_ut - jd_1900) / 365.2421988
-    ayan = 22.36241667 + (years_diff * 50.2388475) / 3600.0
+    ayan = 22.37145 + (years_diff * 50.2388475) / 3600.0
     return ayan
 
 def format_dms_only(deg):
