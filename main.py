@@ -610,8 +610,8 @@ def main(page: ft.Page):
     go_btn = ft.ElevatedButton(text="Go to Houses & Planets", icon=ft.Icons.CLOUD_SYNC, bgcolor=ft.Colors.INDIGO_700, color=ft.Colors.WHITE, on_click=calculate_chart, expand=True, height=42)
     save_btn = ft.ElevatedButton(text="Save", icon=ft.Icons.SAVE, bgcolor=ft.Colors.TEAL_700, color=ft.Colors.WHITE, on_click=open_save_dialog, height=38)
     load_btn = ft.ElevatedButton(text="Saved", icon=ft.Icons.FOLDER_OPEN, bgcolor=ft.Colors.BLUE_GREY_700, color=ft.Colors.WHITE, on_click=open_saved_list, height=38)
-    csl_30m_btn = ft.ElevatedButton(text="Lagna CSL (±30m)", icon=ft.Icons.TIMELINE, bgcolor=ft.Colors.DEEP_ORANGE_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(30), expand=True, height=38)
-    csl_12h_btn = ft.ElevatedButton(text="Lagna CSL (±12h)", icon=ft.Icons.SCHEDULE, bgcolor=ft.Colors.BROWN_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(720), expand=True, height=38)
+    csl_30m_btn = ft.ElevatedButton(text="Lagna CSL (±30m)", icon=ft.Icons.TIMELINE, bgcolor=ft.Colors.DEEP_ORANGE_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(30), height=38)
+    csl_12h_btn = ft.ElevatedButton(text="Lagna CSL (±12h)", icon=ft.Icons.SCHEDULE, bgcolor=ft.Colors.BROWN_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(720), height=38)
 
     apply_theme_colors()
 
