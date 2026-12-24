@@ -7,7 +7,7 @@ import urllib.request
 import urllib.parse
 from datetime import datetime, timedelta
 
-BASE_API = "https://kp-swiss-api.onrender.com/calculate"
+BASE_API = "https://kp-swiss-api.onrender.com"
 API_URL = f"{BASE_API}/calculate"
 TIMELINE_API_URL = f"{BASE_API}/csl_timeline"
 
