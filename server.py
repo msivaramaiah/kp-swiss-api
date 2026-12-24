@@ -25,12 +25,22 @@ WEEKDAY_LORDS = ["Mo", "Ma", "Me", "Ju", "Ve", "Sa", "Su"]
 class ChartRequest(BaseModel):
     lat: float
     lon: float
-    date: str                       # YYYY-MM-DD
-    time: str                       # HH:MM:SS (IST)
-    ayanamsa_type: str = "KP_NKPA"  # "KP_NKPA", "KP_NEW", "KP_OLD"
-    node_type: str = "MEAN"         # "MEAN" or "TRUE"
+    date: str
+    time: str
+    ayanamsa_type: str = "KP_NKPA"
+    node_type: str = "MEAN"
     use_geocentric: bool = False
-    horary_num: Optional[int] = None  # 1 to 249 (None = Normal Chart)
+    horary_num: Optional[int] = None
+
+class CslTimelineRequest(BaseModel):
+    lat: float
+    lon: float
+    date: str
+    time: str
+    ayanamsa_type: str = "KP_NKPA"
+    node_type: str = "MEAN"
+    use_geocentric: bool = False
+    span_minutes: int = 30  # 30 for +-30m, 720 for +-12h
 
 def norm360(d):
     return d % 360.0
@@ -44,8 +54,7 @@ def to_geocentric_lat(geo_lat_deg):
 def calc_nkpa_ayanamsa(jd_ut):
     jd_1900 = swe.julday(1900, 1, 1, 0.0)
     years_diff = (jd_ut - jd_1900) / 365.2421988
-    ayan = 22.37145 + (years_diff * 50.2388475) / 3600.0
-    return ayan
+    return 22.37145 + (years_diff * 50.2388475) / 3600.0
 
 def format_dms_only(deg):
     deg = norm360(deg)
@@ -62,27 +71,20 @@ def format_dms_only(deg):
         d += 1
     return f"{d:02d}°{m:02d}'{s:02d}\""
 
-# --- KP HORARY 1 TO 249 SUB-LORD TABLE GENERATOR ---
 def build_kp_249_table():
-    # Generates exact starting Nirayana longitude for Horary Numbers 1 to 249
-    # Splits 243 subs at sign boundaries (29°30'33.33" etc.) to create 249 entries
     table = {}
     h_num = 1
     for nak_idx in range(27):
         nak_start_deg = (nak_idx * 800.0) / 60.0
         star_lord_idx = nak_idx % 9
         curr_deg = nak_start_deg
-
         for i in range(9):
             sub_idx = (star_lord_idx + i) % 9
             span_deg = ((DASHA_YEARS[sub_idx] / 120.0) * 800.0) / 60.0
             end_deg = curr_deg + span_deg
-
             sign_start = int(curr_deg // 30.0)
             sign_end = int((end_deg - 1e-9) // 30.0)
-
             if sign_start != sign_end and sign_end < 12:
-                # Sub crosses sign boundary -> Split into two Horary numbers
                 boundary_deg = sign_end * 30.0
                 table[h_num] = curr_deg
                 h_num += 1
@@ -91,35 +93,26 @@ def build_kp_249_table():
             else:
                 table[h_num] = curr_deg
                 h_num += 1
-
             curr_deg = end_deg
     return table
 
 KP_249_START_DEG = build_kp_249_table()
 
-def get_horary_placidus_cusps(target_asc_nirayana, ayanamsa, calc_lat, lon):
-    # Finds exact Sidereal Time (ARMC) that produces target_asc_nirayana at given latitude
+def get_horary_placidus_cusps(target_asc_nirayana, ayanamsa, calc_lat):
     target_asc_trop = norm360(target_asc_nirayana + ayanamsa)
-    eps = 23.4392911  # Mean obliquity of ecliptic
-
-    # Approximate initial ARMC from Ascendant
+    eps = 23.4392911
     asc_rad = math.radians(target_asc_trop)
     eps_rad = math.radians(eps)
     lat_rad = math.radians(calc_lat)
-
     y = -math.cos(asc_rad)
     x = math.sin(asc_rad) * math.cos(eps_rad) + math.tan(lat_rad) * math.sin(eps_rad)
     armc = norm360(math.degrees(math.atan2(y, x)))
-
-    # Newton-Raphson / Secant refinement for exact Placidus Ascendant match
     for _ in range(15):
         cusps_t, _ = swe.houses_armc(armc, calc_lat, eps, b'P')
-        curr_asc = cusps_t[0]
-        diff = (target_asc_trop - curr_asc + 180.0) % 360.0 - 180.0
+        diff = (target_asc_trop - cusps_t[0] + 180.0) % 360.0 - 180.0
         if abs(diff) < 1e-7:
             break
         armc = norm360(armc + diff)
-
     cusps_trop, _ = swe.houses_armc(armc, calc_lat, eps, b'P')
     cusps_nirayana = [norm360(c - ayanamsa) for c in cusps_trop[:12]]
     cusps_nirayana[0] = norm360(target_asc_nirayana)
@@ -180,49 +173,42 @@ def get_house_for_planet(p_deg, cusps):
                 return f"H{i+1}"
     return "H1"
 
+def get_cusps_at_dt(dt_ist, calc_lat, lon, ayanamsa_type):
+    dt_utc = dt_ist - timedelta(hours=5, minutes=30)
+    hour_dec = dt_utc.hour + dt_utc.minute / 60.0 + dt_utc.second / 3600.0
+    jd_ut = swe.julday(dt_utc.year, dt_utc.month, dt_utc.day, hour_dec)
+    if ayanamsa_type == "KP_NKPA":
+        ayan = calc_nkpa_ayanamsa(jd_ut)
+        cusps_trop, _ = swe.houses_ex(jd_ut, calc_lat, lon, b'P', 0)
+        return [norm360(c - ayan) for c in cusps_trop[:12]], jd_ut, ayan
+    else:
+        swe.set_sid_mode(swe.SIDM_KRISHNAMURTI if ayanamsa_type == "KP_OLD" else swe.SIDM_KRISHNAMURTI_VP291)
+        ayan = swe.get_ayanamsa_ut(jd_ut)
+        cusps_t, _ = swe.houses_ex(jd_ut, calc_lat, lon, b'P', swe.FLG_SIDEREAL)
+        return list(cusps_t[:12]), jd_ut, ayan
+
 @app.get("/")
 def health_check():
-    return {"status": "online", "engine": "Swiss Ephemeris KP Pro v3 (Horary 1-249 Enabled)"}
+    return {"status": "online", "engine": "Swiss Ephemeris KP Pro v4"}
 
 @app.post("/calculate")
 def calculate_kp(req: ChartRequest):
     try:
-        if req.horary_num is not None:
-            if not (1 <= req.horary_num <= 249):
-                raise HTTPException(status_code=400, detail="Horary Number must be between 1 and 249.")
+        if req.horary_num is not None and not (1 <= req.horary_num <= 249):
+            raise HTTPException(status_code=400, detail="Horary Number must be between 1 and 249.")
 
         dt_ist = datetime.strptime(f"{req.date} {req.time}", "%Y-%m-%d %H:%M:%S")
-        dt_utc = dt_ist - timedelta(hours=5, minutes=30)
-        hour_dec = dt_utc.hour + dt_utc.minute / 60.0 + dt_utc.second / 3600.0
-        jd_ut = swe.julday(dt_utc.year, dt_utc.month, dt_utc.day, hour_dec)
-
         calc_lat = to_geocentric_lat(req.lat) if req.use_geocentric else req.lat
 
-        if req.ayanamsa_type == "KP_NKPA":
-            ayanamsa = calc_nkpa_ayanamsa(jd_ut)
-            flags = swe.FLG_MOSEPH | swe.FLG_SPEED
-            use_manual_ayan = True
-        else:
-            if req.ayanamsa_type == "KP_OLD":
-                swe.set_sid_mode(swe.SIDM_KRISHNAMURTI)
-            else:
-                swe.set_sid_mode(swe.SIDM_KRISHNAMURTI_VP291)
-            ayanamsa = swe.get_ayanamsa_ut(jd_ut)
-            flags = swe.FLG_MOSEPH | swe.FLG_SIDEREAL | swe.FLG_SPEED
-            use_manual_ayan = False
-
-        # --- CUSPS CALCULATION: HORARY (1-249) vs NORMAL ---
         if req.horary_num is not None:
+            _, jd_ut, ayanamsa = get_cusps_at_dt(dt_ist, calc_lat, req.lon, req.ayanamsa_type)
             horary_asc_deg = KP_249_START_DEG[req.horary_num]
-            cusps = get_horary_placidus_cusps(horary_asc_deg, ayanamsa, calc_lat, req.lon)
+            cusps = get_horary_placidus_cusps(horary_asc_deg, ayanamsa, calc_lat)
         else:
-            if use_manual_ayan:
-                cusps_trop, _ = swe.houses_ex(jd_ut, calc_lat, req.lon, b'P', 0)
-                cusps = [norm360(c - ayanamsa) for c in cusps_trop[:12]]
-            else:
-                cusps_tuple, _ = swe.houses_ex(jd_ut, calc_lat, req.lon, b'P', swe.FLG_SIDEREAL)
-                cusps = list(cusps_tuple[:12])
+            cusps, jd_ut, ayanamsa = get_cusps_at_dt(dt_ist, calc_lat, req.lon, req.ayanamsa_type)
 
+        use_manual_ayan = (req.ayanamsa_type == "KP_NKPA")
+        flags = (swe.FLG_MOSEPH | swe.FLG_SPEED) if use_manual_ayan else (swe.FLG_MOSEPH | swe.FLG_SIDEREAL | swe.FLG_SPEED)
         rahu_id = swe.TRUE_NODE if req.node_type == "TRUE" else swe.MEAN_NODE
 
         p_ids = {
@@ -240,11 +226,8 @@ def calculate_kp(req: ChartRequest):
         ra_lon, ra_ret = planets["Ra"]
         planets["Ke"] = (norm360(ra_lon + 180.0), ra_ret)
 
-        occupied_houses = set()
-        occupied_star_lords = set()
-        planets_deg_map = {}
-        planets_lords_map = {}
-        planet_occ_map = {}
+        occupied_houses, occupied_star_lords = set(), set()
+        planets_deg_map, planets_lords_map, planet_occ_map = {}, {}, {}
 
         for p_name, (p_deg, _) in planets.items():
             h_loc = get_house_for_planet(p_deg, cusps)
@@ -255,8 +238,7 @@ def calculate_kp(req: ChartRequest):
             planets_lords_map[p_name] = [sgl, stl, sbl, ssl, sssl]
             planet_occ_map[p_name] = h_loc
 
-        houses_list = []
-        cusps_lords_list = []
+        houses_list, cusps_lords_list = [], []
         house_owners = {p: [] for p in planets.keys()}
 
         for i, c_deg in enumerate(cusps):
@@ -273,11 +255,9 @@ def calculate_kp(req: ChartRequest):
             s_name = SIGNS[int(norm360(p_deg) // 30)]
             sgl, stl, sbl, ssl, sssl = planets_lords_map[p_name]
             ps_val = "True" if (p_name not in occupied_star_lords) else "-"
-
             owned = house_owners.get(p_name, [])
             own_u = [h for h in owned if h not in occupied_houses]
             own_t = [h for h in owned if h in occupied_houses]
-
             display_name = f"{p_name} (R)" if (is_retro and p_name not in ["Ra", "Ke"]) else p_name
             planets_list.append([
                 display_name, h_loc, format_dms_only(p_deg), s_name,
@@ -288,7 +268,6 @@ def calculate_kp(req: ChartRequest):
         day_lord = WEEKDAY_LORDS[(dt_ist - timedelta(hours=6)).weekday()]
         _, asc_sgl, asc_stl, asc_sbl, asc_ssl, _ = get_kp_lords_5(cusps[0])
         _, mo_sgl, mo_stl, mo_sbl, mo_ssl, _ = get_kp_lords_5(planets["Mo"][0])
-
         asc_label = f"Horary Asc (#{req.horary_num})" if req.horary_num is not None else "Ascendant"
 
         rp_list = [
@@ -311,5 +290,78 @@ def calculate_kp(req: ChartRequest):
         }
     except HTTPException:
         raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/csl_timeline")
+def csl_timeline(req: CslTimelineRequest):
+    try:
+        base_dt = datetime.strptime(f"{req.date} {req.time}", "%Y-%m-%d %H:%M:%S")
+        calc_lat = to_geocentric_lat(req.lat) if req.use_geocentric else req.lat
+        start_dt = base_dt - timedelta(minutes=req.span_minutes)
+        end_dt = base_dt + timedelta(minutes=req.span_minutes)
+
+        # Step 1: Coarse scan every 15 seconds + Binary search to exact second when Lagna CSL changes
+        step_sec = 15
+        transitions = []
+
+        def get_lagna_sub(dt_val):
+            cusps, _, _ = get_cusps_at_dt(dt_val, calc_lat, req.lon, req.ayanamsa_type)
+            _, sgl, stl, sbl, _, _ = get_kp_lords_5(cusps[0])
+            return (sgl, stl, sbl), cusps
+
+        curr_dt = start_dt
+        prev_lords, prev_cusps = get_lagna_sub(curr_dt)
+        transitions.append((curr_dt, prev_cusps))
+
+        while curr_dt < end_dt:
+            next_dt = min(curr_dt + timedelta(seconds=step_sec), end_dt)
+            next_lords, next_cusps = get_lagna_sub(next_dt)
+            if next_lords != prev_lords:
+                # Binary search to exact 1-second boundary
+                lo, hi = curr_dt, next_dt
+                while (hi - lo).total_seconds() > 1:
+                    mid = lo + timedelta(seconds=(hi - lo).total_seconds() // 2)
+                    mid_lords, _ = get_lagna_sub(mid)
+                    if mid_lords == prev_lords:
+                        lo = mid
+                    else:
+                        hi = mid
+                _, exact_cusps = get_lagna_sub(hi)
+                transitions.append((hi, exact_cusps))
+                prev_lords = next_lords
+            curr_dt = next_dt
+
+        # Planets at base_dt for reference
+        _, jd_base, ayan_base = get_cusps_at_dt(base_dt, calc_lat, req.lon, req.ayanamsa_type)
+        use_manual = (req.ayanamsa_type == "KP_NKPA")
+        flags = (swe.FLG_MOSEPH | swe.FLG_SPEED) if use_manual else (swe.FLG_MOSEPH | swe.FLG_SIDEREAL | swe.FLG_SPEED)
+        rahu_id = swe.TRUE_NODE if req.node_type == "TRUE" else swe.MEAN_NODE
+        p_ids = {"Su": swe.SUN, "Mo": swe.MOON, "Ma": swe.MARS, "Me": swe.MERCURY, "Ju": swe.JUPITER, "Ve": swe.VENUS, "Sa": swe.SATURN, "Ra": rahu_id}
+        planets_summary = []
+        for p_name, pid in p_ids.items():
+            xx, _ = swe.calc_ut(jd_base, pid, flags)
+            deg = norm360(xx[0] - ayan_base) if use_manual else norm360(xx[0])
+            _, sgl, stl, sbl, _, _ = get_kp_lords_5(deg)
+            planets_summary.append([p_name, format_dms_only(deg), f"{sgl}-{stl}-{sbl}"])
+        ra_xx, _ = swe.calc_ut(jd_base, rahu_id, flags)
+        ke_deg = norm360((ra_xx[0] - ayan_base if use_manual else ra_xx[0]) + 180.0)
+        _, k_sgl, k_stl, k_sbl, _, _ = get_kp_lords_5(ke_deg)
+        planets_summary.append(["Ke", format_dms_only(ke_deg), f"{k_sgl}-{k_stl}-{k_sbl}"])
+
+        rows = []
+        for t_dt, cusps in transitions:
+            s_name, l_sgl, l_stl, l_sbl, _, _ = get_kp_lords_5(cusps[0])
+            lagna_str = f"{s_name} {format_dms_only(cusps[0])} ({l_sgl}-{l_stl}-{l_sbl})"
+            csl_12 = [get_kp_lords_5(c)[3] for c in cusps]  # Sub Lords of H1 to H12
+            rows.append([t_dt.strftime("%H:%M:%S"), lagna_str] + csl_12)
+
+        return {
+            "span_minutes": req.span_minutes,
+            "base_time": req.time,
+            "total_changes": len(rows),
+            "planets_summary": planets_summary,
+            "rows": rows,
+        }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
