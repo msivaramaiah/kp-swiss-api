@@ -332,8 +332,8 @@ def main(page: ft.Page):
     )
 
     geocentric_switch = ft.Switch(
-        label="Geocentric Lat (RVA Match)",
-        value=True,
+        label="Geocentric Lat",
+        value=False,
         on_change=lambda e: dismiss_keyboard(),
     )
 
