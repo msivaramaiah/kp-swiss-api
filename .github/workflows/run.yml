@@ -18,10 +18,65 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install Flet
+      - name: Install Flet and Pillow
         run: |
           python -m pip install --upgrade pip
-          pip install flet==0.28.3
+          pip install flet==0.28.3 pillow
+
+      - name: Generate Eye-Catching KP App Icon
+        run: |
+          python -c '
+          import os, math
+          from PIL import Image, ImageDraw, ImageFont
+
+          os.makedirs("assets", exist_ok=True)
+          size = 1024
+          img = Image.new("RGBA", (size, size), (18, 22, 58, 255))
+          draw = ImageDraw.Draw(img)
+
+          # Radial glow background
+          for r in range(512, 0, -4):
+              ratio = r / 512.0
+              col = (
+                  int(18 + 25 * (1 - ratio)),
+                  int(22 + 30 * (1 - ratio)),
+                  int(58 + 75 * (1 - ratio)),
+                  255
+              )
+              draw.ellipse([512 - r, 512 - r, 512 + r, 512 + r], fill=col)
+
+          # Outer & Inner Gold Zodiac Rings
+          gold = (255, 215, 0, 255)
+          soft_gold = (218, 175, 55, 220)
+          draw.ellipse([70, 70, 954, 954], outline=gold, width=16)
+          draw.ellipse([135, 135, 889, 889], outline=soft_gold, width=6)
+
+          # 12 House / Zodiac Spokes
+          for deg in range(0, 360, 30):
+              rad = math.radians(deg)
+              x1 = 512 + 377 * math.cos(rad)
+              y1 = 512 + 377 * math.sin(rad)
+              x2 = 512 + 442 * math.cos(rad)
+              y2 = 512 + 442 * math.sin(rad)
+              draw.line([(x1, y1), (x2, y2)], fill=gold, width=8)
+
+          # Central KP Diamond / Star Frame
+          pts = [(512, 230), (794, 512), (512, 794), (230, 512)]
+          draw.polygon(pts, outline=gold, width=10)
+
+          # Center KP Text
+          try:
+              font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 210)
+          except Exception:
+              font = ImageFont.load_default()
+
+          bbox = draw.textbbox((0, 0), "KP", font=font)
+          w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
+          draw.text(((size - w) / 2, (size - h) / 2 - 20), "KP", fill=gold, font=font)
+
+          img.save("assets/icon.png")
+          print("App Icon generated successfully at assets/icon.png")
+          '
 
       - name: Build Android APK
         run: flet build apk
