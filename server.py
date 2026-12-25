@@ -40,7 +40,7 @@ class CslTimelineRequest(BaseModel):
     ayanamsa_type: str = "KP_NKPA"
     node_type: str = "MEAN"
     use_geocentric: bool = False
-    span_minutes: int = 30  # 30 for +-30m, 720 for +-12h
+    span_minutes: int = 30
 
 def norm360(d):
     return d % 360.0
@@ -301,7 +301,6 @@ def csl_timeline(req: CslTimelineRequest):
         start_dt = base_dt - timedelta(minutes=req.span_minutes)
         end_dt = base_dt + timedelta(minutes=req.span_minutes)
 
-        # Step 1: Coarse scan every 15 seconds + Binary search to exact second when Lagna CSL changes
         step_sec = 15
         transitions = []
 
@@ -318,7 +317,6 @@ def csl_timeline(req: CslTimelineRequest):
             next_dt = min(curr_dt + timedelta(seconds=step_sec), end_dt)
             next_lords, next_cusps = get_lagna_sub(next_dt)
             if next_lords != prev_lords:
-                # Binary search to exact 1-second boundary
                 lo, hi = curr_dt, next_dt
                 while (hi - lo).total_seconds() > 1:
                     mid = lo + timedelta(seconds=(hi - lo).total_seconds() // 2)
@@ -332,35 +330,47 @@ def csl_timeline(req: CslTimelineRequest):
                 prev_lords = next_lords
             curr_dt = next_dt
 
-        # Planets at base_dt for reference
-        _, jd_base, ayan_base = get_cusps_at_dt(base_dt, calc_lat, req.lon, req.ayanamsa_type)
+        planet_order = ["Su", "Mo", "Ma", "Ra", "Ju", "Sa", "Me", "Ke", "Ve"]
+        p_ids = {
+            "Su": swe.SUN, "Mo": swe.MOON, "Ma": swe.MARS,
+            "Ra": swe.TRUE_NODE if req.node_type == "TRUE" else swe.MEAN_NODE,
+            "Ju": swe.JUPITER, "Sa": swe.SATURN, "Me": swe.MERCURY,
+            "Ve": swe.VENUS
+        }
         use_manual = (req.ayanamsa_type == "KP_NKPA")
         flags = (swe.FLG_MOSEPH | swe.FLG_SPEED) if use_manual else (swe.FLG_MOSEPH | swe.FLG_SIDEREAL | swe.FLG_SPEED)
-        rahu_id = swe.TRUE_NODE if req.node_type == "TRUE" else swe.MEAN_NODE
-        p_ids = {"Su": swe.SUN, "Mo": swe.MOON, "Ma": swe.MARS, "Me": swe.MERCURY, "Ju": swe.JUPITER, "Ve": swe.VENUS, "Sa": swe.SATURN, "Ra": rahu_id}
-        planets_summary = []
-        for p_name, pid in p_ids.items():
-            xx, _ = swe.calc_ut(jd_base, pid, flags)
-            deg = norm360(xx[0] - ayan_base) if use_manual else norm360(xx[0])
-            _, sgl, stl, sbl, _, _ = get_kp_lords_5(deg)
-            planets_summary.append([p_name, format_dms_only(deg), f"{sgl}-{stl}-{sbl}"])
-        ra_xx, _ = swe.calc_ut(jd_base, rahu_id, flags)
-        ke_deg = norm360((ra_xx[0] - ayan_base if use_manual else ra_xx[0]) + 180.0)
-        _, k_sgl, k_stl, k_sbl, _, _ = get_kp_lords_5(ke_deg)
-        planets_summary.append(["Ke", format_dms_only(ke_deg), f"{k_sgl}-{k_stl}-{k_sbl}"])
 
         rows = []
         for t_dt, cusps in transitions:
-            s_name, l_sgl, l_stl, l_sbl, _, _ = get_kp_lords_5(cusps[0])
-            lagna_str = f"{s_name} {format_dms_only(cusps[0])} ({l_sgl}-{l_stl}-{l_sbl})"
-            csl_12 = [get_kp_lords_5(c)[3] for c in cusps]  # Sub Lords of H1 to H12
-            rows.append([t_dt.strftime("%H:%M:%S"), lagna_str] + csl_12)
+            house_cols = []
+            house_owners = {p: [] for p in planet_order}
+            for i, c_deg in enumerate(cusps):
+                _, h_sgl, h_stl, h_sbl, _, _ = get_kp_lords_5(c_deg)
+                house_cols.extend([h_sgl, h_stl, h_sbl])
+                if h_sgl in house_owners:
+                    house_owners[h_sgl].append(f"H{i+1}")
+
+            _, jd_t, ayan_t = get_cusps_at_dt(t_dt, calc_lat, req.lon, req.ayanamsa_type)
+            p_degs = {}
+            for p_name, pid in p_ids.items():
+                xx, _ = swe.calc_ut(jd_t, pid, flags)
+                p_degs[p_name] = norm360(xx[0] - ayan_t) if use_manual else norm360(xx[0])
+            p_degs["Ke"] = norm360(p_degs["Ra"] + 180.0)
+
+            planet_cols = []
+            for p_name in planet_order:
+                deg = p_degs[p_name]
+                _, p_sgl, p_stl, p_sbl, _, _ = get_kp_lords_5(deg)
+                occ_h = get_house_for_planet(deg, cusps)
+                own_h = ", ".join(house_owners[p_name]) if house_owners[p_name] else "-"
+                planet_cols.extend([p_sgl, p_stl, p_sbl, occ_h, own_h])
+
+            rows.append([t_dt.strftime("%H:%M:%S")] + house_cols + planet_cols)
 
         return {
             "span_minutes": req.span_minutes,
             "base_time": req.time,
             "total_changes": len(rows),
-            "planets_summary": planets_summary,
             "rows": rows,
         }
     except Exception as e:
