@@ -254,7 +254,7 @@ def calculate_kp(req: ChartRequest):
             h_loc = planet_occ_map[p_name]
             s_name = SIGNS[int(norm360(p_deg) // 30)]
             sgl, stl, sbl, ssl, sssl = planets_lords_map[p_name]
-            ps_val = "True" if (p_name not in occupied_star_lords) else "-"
+            ps_val = "True" if (p_name not in occupied_star_lords or stl == p_name) else "-"
             owned = house_owners.get(p_name, [])
             own_u = [h for h in owned if h not in occupied_houses]
             own_t = [h for h in owned if h in occupied_houses]
