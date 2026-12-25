@@ -91,8 +91,8 @@ def main(page: ft.Page):
         return page.platform_brightness == ft.Brightness.DARK
 
     app_title = ft.Text("KP Astrology Pro (Swiss Ephemeris)", size=17, weight=ft.FontWeight.BOLD)
-    status_text = ft.Text("Ready (NKPA, Horary 1-249 & Offline Save)", size=12, weight=ft.FontWeight.W_500)
-    selected_info = ft.Text("Tap any Planet/House, Dasha period, or 4-Step Theory below.", size=12, italic=True)
+    status_text = ft.Text("Ready (RVA NKPA, Horary 1-249 & Offline Save)", size=12, weight=ft.FontWeight.W_500)
+    selected_info = ft.Text("Underlined Bold = Positional Status (PS) | Tap any cell to highlight.", size=12, italic=True)
     loading_ring = ft.ProgressRing(width=20, height=20, stroke_width=2, visible=False)
     dummy_focus = ft.TextField(width=1, height=1, opacity=0, read_only=True)
 
@@ -208,9 +208,10 @@ def main(page: ft.Page):
     hour_dropdown = ft.Dropdown(label="Hour", value="09", options=[ft.dropdown.Option(f"{h:02d}") for h in range(24)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
     min_dropdown = ft.Dropdown(label="Min", value="15", options=[ft.dropdown.Option(f"{m:02d}") for m in range(60)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
     sec_dropdown = ft.Dropdown(label="Sec", value="00", options=[ft.dropdown.Option(f"{s:02d}") for s in range(60)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
+
     ayanamsa_dropdown = ft.Dropdown(
         label="Ayanamsa", value="KP_NKPA",
-        options=[ft.dropdown.Option("KP_NKPA", "KP New (KP_NKPA)"), ft.dropdown.Option("KP_NEW", "KP New (VP291)"), ft.dropdown.Option("KP_OLD", "KP Old (Original)")],
+        options=[ft.dropdown.Option("KP_NKPA", "KP New (NKPA - RVA)"), ft.dropdown.Option("KP_NEW", "KP New (VP291)"), ft.dropdown.Option("KP_OLD", "KP Old (Original)")],
         on_change=lambda e: dismiss_keyboard(), expand=True, dense=True,
     )
     node_dropdown = ft.Dropdown(
@@ -227,7 +228,7 @@ def main(page: ft.Page):
     state = {
         "highlight": None, "dasha_planets": set(), "dasha_node_key": None,
         "step_primary": None, "step_aspects": {}, "selected_step": None, "selected_house": None,
-        "rp_data": [], "houses_data": [], "planets_data": [],
+        "rp_data": [], "houses_data": [], "planets_data": [], "ps_planets": set(),
         "planets_deg": {}, "planets_lords": {}, "cusps_lords": [],
         "mahadashas": [], "expanded_nodes": set(), "chart_dt": datetime.now(),
         "is_horary": False, "horary_num": None, "moon_deg": 0.0, "ayanamsa": 0.0,
@@ -278,10 +279,13 @@ def main(page: ft.Page):
         }
         return mapping.get(aspect_name, ft.Colors.BLUE_800), ft.Colors.WHITE
 
-    def make_cell(text, is_header=False, width=None):
+    def make_cell(text, is_header=False, width=None, custom_ps_set=None):
         dark = is_dark_active()
         token = normalize_token(text)
         tokens_in_cell = [t.strip() for t in token.split(",")]
+        active_ps = custom_ps_set if custom_ps_set is not None else state["ps_planets"]
+
+        is_ps_planet = (not is_header) and (token in active_ps)
         is_word_hl = (not is_header) and (state["highlight"] is not None) and (state["highlight"] in tokens_in_cell)
         is_dasha_hl = (not is_header) and bool(state["dasha_planets"]) and any(t in state["dasha_planets"] for t in tokens_in_cell)
         is_step_pri = (not is_header) and (state["step_primary"] is not None) and (token == state["step_primary"])
@@ -301,9 +305,11 @@ def main(page: ft.Page):
             bg_color = ft.Colors.TRANSPARENT
             txt_color = (ft.Colors.RED_300 if dark else ft.Colors.RED_700) if "(R)" in text else ((ft.Colors.GREEN_300 if dark else ft.Colors.GREEN_800) if text == "True" else (ft.Colors.WHITE70 if dark else ft.Colors.BLACK87))
 
-        weight = ft.FontWeight.BOLD if (is_header or is_word_hl or is_dasha_hl or is_step_pri or is_step_asp or text == "True" or token.startswith("H") or len(token) == 2) else ft.FontWeight.NORMAL
+        weight = ft.FontWeight.BOLD if (is_header or is_ps_planet or is_word_hl or is_dasha_hl or is_step_pri or is_step_asp or text == "True" or token.startswith("H") or len(token) == 2) else ft.FontWeight.NORMAL
+        txt_style = ft.TextStyle(decoration=ft.TextDecoration.UNDERLINE, decoration_thickness=2) if is_ps_planet else None
+
         return ft.Container(
-            content=ft.Text(text, size=11, weight=weight, color=txt_color, text_align=ft.TextAlign.CENTER),
+            content=ft.Text(text, size=11, weight=weight, color=txt_color, style=txt_style, text_align=ft.TextAlign.CENTER),
             bgcolor=bg_color, padding=ft.padding.symmetric(horizontal=3, vertical=5), border_radius=4, width=width,
             on_click=(lambda e, w=text: on_word_tap(w)) if not is_header else None,
         )
@@ -358,7 +364,6 @@ def main(page: ft.Page):
             ft.Container(content=ft.Text("Sext", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.TEAL_700, padding=3, border_radius=3),
         ], spacing=4, wrap=True)
         four_step_container.controls = [ft.Divider(height=12), ft.Text("4. Sunil Gondhalekar 4-Step Theory", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.GREEN_300 if dark else ft.Colors.GREEN_900), legend, ft.Row(step_btns, spacing=6, wrap=True), ft.Row(r1, spacing=4), ft.Row(r2, spacing=4)]
-
     def on_dasha_node_tap(node_key, can_expand):
         dismiss_keyboard()
         lords_chain = node_key.split(">")
@@ -404,12 +409,32 @@ def main(page: ft.Page):
         dark = is_dark_active()
         vimshottari_container.controls = [ft.Divider(height=15), ft.Text("5. Vimshottari Dasha (Tap Period to Highlight)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.PURPLE_200 if dark else ft.Colors.DEEP_PURPLE_800), ft.Column(build_dasha_level_ui(state["mahadashas"], 0, "", []), spacing=2)]
 
-    def build_frozen_table(headers, widths, data_rows, row_border_color, dark):
+    def build_frozen_table(headers, widths, data_rows, row_border_color, dark, row_ps_list=None, use_lazy_list=False):
         frozen_col = [make_cell(headers[0], True, widths[0])]
-        scroll_rows = [ft.Row([make_cell(h, True, w) for h, w in zip(headers[1:], widths[1:])], spacing=2)]
-        for row in data_rows:
-            frozen_col.append(ft.Container(content=make_cell(row[0], False, widths[0]), border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))))
-            scroll_rows.append(ft.Container(content=ft.Row([make_cell(val, False, w) for val, w in zip(row[1:], widths[1:])], spacing=2), border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))))
+        header_row = ft.Row([make_cell(h, True, w) for h, w in zip(headers[1:], widths[1:])], spacing=2)
+
+        if use_lazy_list:
+            list_items = []
+            for idx, row in enumerate(data_rows):
+                ps_set = set(row_ps_list[idx]) if row_ps_list else None
+                row_widgets = [make_cell(row[0], False, widths[0], ps_set)] + [
+                    make_cell(val, False, w, ps_set) for val, w in zip(row[1:], widths[1:])
+                ]
+                list_items.append(
+                    ft.Container(
+                        content=ft.Row(row_widgets, spacing=2),
+                        border=ft.border.only(bottom=ft.BorderSide(1, row_border_color)),
+                    )
+                )
+            full_header = ft.Row([make_cell(h, True, w) for h, w in zip(headers, widths)], spacing=2)
+            lv = ft.ListView(controls=list_items, height=420, spacing=0)
+            return ft.Row([ft.Column([full_header, lv], spacing=0)], scroll=ft.ScrollMode.ALWAYS)
+
+        scroll_rows = [header_row]
+        for idx, row in enumerate(data_rows):
+            ps_set = set(row_ps_list[idx]) if row_ps_list else None
+            frozen_col.append(ft.Container(content=make_cell(row[0], False, widths[0], ps_set), border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))))
+            scroll_rows.append(ft.Container(content=ft.Row([make_cell(val, False, w, ps_set) for val, w in zip(row[1:], widths[1:])], spacing=2), border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))))
         return ft.Row([ft.Container(content=ft.Column(frozen_col, spacing=0), border=ft.border.only(right=ft.BorderSide(1.5, ft.Colors.INDIGO_400 if dark else ft.Colors.INDIGO_200)), padding=ft.padding.only(right=2)), ft.Row([ft.Column(scroll_rows, spacing=0)], scroll=ft.ScrollMode.ALWAYS, expand=True)], spacing=2, vertical_alignment=ft.CrossAxisAlignment.START)
 
     def render_tables():
@@ -419,7 +444,7 @@ def main(page: ft.Page):
         rb = ft.Colors.GREY_800 if dark else ft.Colors.GREY_300
         rp_table_container.controls = [ft.Text("1. Horary Ruling Planets" if state["is_horary"] else "1. Ruling Planets (RP)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800), build_frozen_table(["Factor", "SGL", "STL", "SBL", "SSL"], [105, 42, 42, 42, 42], state["rp_data"], rb, dark), ft.Divider(height=10, color=ft.Colors.TRANSPARENT)]
         houses_table_container.controls = [ft.Text("2. Horary Placidus Houses" if state["is_horary"] else "2. Placidus Houses", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"], [48, 42, 74, 38, 38, 38, 38, 38], state["houses_data"], rb, dark)]
-        planets_table_container.controls = [ft.Divider(height=12, color=ft.Colors.TRANSPARENT), ft.Text("3. Planets Positions", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["Planet", "Occ", "Position", "Sign", "PS", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], [54, 42, 74, 42, 42, 68, 68, 38, 38, 38, 38, 38], state["planets_data"], rb, dark)]
+        planets_table_container.controls = [ft.Divider(height=12, color=ft.Colors.TRANSPARENT), ft.Text("3. Planets Positions (Underlined Bold = PS)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["Planet", "Occ", "Position", "Sign", "PS", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], [54, 42, 74, 42, 42, 68, 68, 38, 38, 38, 38, 38], state["planets_data"], rb, dark)]
 
     def render_timeline():
         td = state["timeline_data"]
@@ -444,7 +469,8 @@ def main(page: ft.Page):
 
         headers = ["Time"] + house_headers + planet_headers
         widths = [64] + house_widths + planet_widths
-        t_table = build_frozen_table(headers, widths, td["rows"], rb, dark)
+        use_lazy = len(td["rows"]) > 30
+        t_table = build_frozen_table(headers, widths, td["rows"], rb, dark, row_ps_list=td.get("row_ps_list"), use_lazy_list=use_lazy)
 
         timeline_container.controls = [
             ft.Divider(height=15),
@@ -455,7 +481,7 @@ def main(page: ft.Page):
                 color=ft.Colors.AMBER_300 if dark else ft.Colors.ORANGE_900,
             ),
             ft.Text(
-                "H1–H12 (SGL, STL, SBL) → Planets Su to Ve (SGL, STL, SBL, Occ, Own) | Tap any cell to highlight",
+                "H1–H12 (SGL, STL, SBL) → Su to Ve (SGL, STL, SBL, Occ, Own) | Underlined Bold = PS at that exact time",
                 size=11,
                 italic=True,
                 color=ft.Colors.BLUE_GREY_200 if dark else ft.Colors.BLUE_GREY_700,
@@ -483,6 +509,7 @@ def main(page: ft.Page):
             "date": selected_date_state["date"], "time": f"{hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value}",
             "ayanamsa": state["ayanamsa"], "moon_deg": state["moon_deg"],
             "is_horary": state["is_horary"], "horary_num": state["horary_num"],
+            "ps_planets": list(state["ps_planets"]),
             "rp_data": state["rp_data"], "houses_data": state["houses_data"], "planets_data": state["planets_data"],
             "planets_deg": state["planets_deg"], "planets_lords": state["planets_lords"], "cusps_lords": state["cusps_lords"],
         }
@@ -522,6 +549,7 @@ def main(page: ft.Page):
             hour_dropdown.value, min_dropdown.value, sec_dropdown.value = hh, mm, ss
             state["is_horary"], state["horary_num"] = data.get("is_horary", False), data.get("horary_num")
             horary_input.value = str(state["horary_num"]) if state["horary_num"] else ""
+            state["ps_planets"] = set(data.get("ps_planets", []))
             state["rp_data"], state["houses_data"], state["planets_data"] = data["rp_data"], data["houses_data"], data["planets_data"]
             state["planets_deg"], state["planets_lords"], state["cusps_lords"] = data["planets_deg"], data["planets_lords"], data["cusps_lords"]
             state["moon_deg"], state["ayanamsa"], state["chart_dt"] = data["moon_deg"], data["ayanamsa"], dt_ist
@@ -587,6 +615,7 @@ def main(page: ft.Page):
                 data = json.loads(resp.read().decode("utf-8"))
 
             state["is_horary"], state["horary_num"] = data.get("is_horary", False), horary_val
+            state["ps_planets"] = set(data.get("ps_planets", []))
             state["rp_data"], state["houses_data"], state["planets_data"] = data["rp_data"], data["houses_data"], data["planets_data"]
             state["planets_deg"], state["planets_lords"], state["cusps_lords"] = data["planets_deg"], data["planets_lords"], data["cusps_lords"]
             state["moon_deg"], state["ayanamsa"], state["chart_dt"] = data["moon_deg"], data["ayanamsa"], dt_ist
