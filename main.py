@@ -208,7 +208,6 @@ def main(page: ft.Page):
     hour_dropdown = ft.Dropdown(label="Hour", value="09", options=[ft.dropdown.Option(f"{h:02d}") for h in range(24)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
     min_dropdown = ft.Dropdown(label="Min", value="15", options=[ft.dropdown.Option(f"{m:02d}") for m in range(60)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
     sec_dropdown = ft.Dropdown(label="Sec", value="00", options=[ft.dropdown.Option(f"{s:02d}") for s in range(60)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
-
     ayanamsa_dropdown = ft.Dropdown(
         label="Ayanamsa", value="KP_NKPA",
         options=[ft.dropdown.Option("KP_NKPA", "KP New (NKPA - RVA)"), ft.dropdown.Option("KP_NEW", "KP New (VP291)"), ft.dropdown.Option("KP_OLD", "KP Old (Original)")],
@@ -429,18 +428,39 @@ def main(page: ft.Page):
             return
         dark = is_dark_active()
         rb = ft.Colors.GREY_800 if dark else ft.Colors.GREY_300
-        p_rows = [ft.Row([make_cell(h, True, w) for h, w in zip(["Planet", "Degree", "SGL-STL-SBL"], [55, 76, 85])], spacing=2)]
-        for pr in td["planets_summary"]:
-            p_rows.append(ft.Container(content=ft.Row([make_cell(v, False, w) for v, w in zip(pr, [55, 76, 85])], spacing=2), border=ft.border.only(bottom=ft.BorderSide(1, rb))))
-        headers = ["Time", "Lagna (SGL-STL-SBL)"] + [f"H{i}" for i in range(1, 13)]
-        widths = [64, 155] + [36] * 12
+
+        house_headers = []
+        house_widths = []
+        for i in range(1, 13):
+            house_headers.extend([f"H{i} SGL", f"H{i} STL", f"H{i} SBL"])
+            house_widths.extend([46, 46, 46])
+
+        planet_order = ["Su", "Mo", "Ma", "Ra", "Ju", "Sa", "Me", "Ke", "Ve"]
+        planet_headers = []
+        planet_widths = []
+        for p in planet_order:
+            planet_headers.extend([f"{p} SGL", f"{p} STL", f"{p} SBL", f"{p} Occ", f"{p} Own"])
+            planet_widths.extend([46, 46, 46, 48, 66])
+
+        headers = ["Time"] + house_headers + planet_headers
+        widths = [64] + house_widths + planet_widths
         t_table = build_frozen_table(headers, widths, td["rows"], rb, dark)
+
         timeline_container.controls = [
             ft.Divider(height=15),
-            ft.Text(f"6. Lagna CSL Changes (±{td['span_minutes']}m | {td['total_changes']} Transitions)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.AMBER_300 if dark else ft.Colors.ORANGE_900),
-            ft.Text("Planets Reference at Base Time:", size=12, weight=ft.FontWeight.BOLD),
-            ft.Row([ft.Column(p_rows, spacing=0)], scroll=ft.ScrollMode.ALWAYS),
-            ft.Divider(height=6, color=ft.Colors.TRANSPARENT),
+            ft.Text(
+                f"6. Lagna CSL Changes (±{td['span_minutes']}m | {td['total_changes']} Transitions)",
+                size=15,
+                weight=ft.FontWeight.BOLD,
+                color=ft.Colors.AMBER_300 if dark else ft.Colors.ORANGE_900,
+            ),
+            ft.Text(
+                "H1–H12 (SGL, STL, SBL) → Planets Su to Ve (SGL, STL, SBL, Occ, Own) | Tap any cell to highlight",
+                size=11,
+                italic=True,
+                color=ft.Colors.BLUE_GREY_200 if dark else ft.Colors.BLUE_GREY_700,
+            ),
+            ft.Divider(height=4, color=ft.Colors.TRANSPARENT),
             t_table,
         ]
 
@@ -450,7 +470,6 @@ def main(page: ft.Page):
         render_vimshottari()
         render_timeline()
 
-    # --- SAVE & LOAD COMPRESSED OFFLINE CHARTS (.kpz ~1.2 KB) ---
     save_name_input = ft.TextField(label="Chart Name", hint_text="e.g. Ramesh Birth / Horary 108")
 
     def confirm_save_chart(e):
@@ -635,6 +654,3 @@ def main(page: ft.Page):
     page.add(ft.SafeArea(content=ft.GestureDetector(content=main_scroll_view, on_tap=dismiss_keyboard), expand=True))
 
 ft.app(target=main)
-
-
-
