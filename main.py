@@ -423,7 +423,7 @@ def main(page: ft.Page):
         dark = is_dark_active()
         vimshottari_container.controls = [ft.Divider(height=15), ft.Text("5. Vimshottari Dasha (Tap Period to Highlight)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.PURPLE_200 if dark else ft.Colors.DEEP_PURPLE_800), ft.Column(build_dasha_level_ui(state["mahadashas"], 0, "", []), spacing=2)]
 
-        scroll_rows_cache = {}
+    scroll_rows_cache = {}
 
     def build_frozen_table(headers, widths, data_rows, row_border_color, dark, row_ps_list=None, use_lazy_list=False, table_id="default"):
         frozen_col = [make_cell(headers[0], True, widths[0])]
