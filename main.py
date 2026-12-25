@@ -81,7 +81,27 @@ def get_save_dir():
 def main(page: ft.Page):
     page.title = "KP Astrology Pro (Swiss Ephemeris)"
     page.theme_mode = ft.ThemeMode.SYSTEM
-    page.padding = 0
+    page.padding = 8
+
+    def open_overlay(ctrl):
+        try:
+            page.open(ctrl)
+        except Exception:
+            if isinstance(ctrl, ft.AlertDialog):
+                page.dialog = ctrl
+                ctrl.open = True
+            elif hasattr(ctrl, "pick_files"):
+                pass
+            else:
+                ctrl.open = True
+            page.update()
+
+    def close_overlay(ctrl):
+        try:
+            page.close(ctrl)
+        except Exception:
+            ctrl.open = False
+            page.update()
 
     def is_dark_active():
         if page.theme_mode == ft.ThemeMode.DARK:
@@ -174,7 +194,7 @@ def main(page: ft.Page):
                 page.update()
                 return
         try:
-            geo_url = "https://" + "nominatim.openstreetmap.org/search?q=" + f"{urllib.parse.quote(query)}&format=json&limit=1"
+            geo_url = "https://openstreetmap.org" + f"{urllib.parse.quote(query)}&format=json&limit=1"
             req = urllib.request.Request(geo_url, headers={"User-Agent": "KPAstrologyProApp/1.0"})
             with urllib.request.urlopen(req, timeout=10) as resp:
                 results = json.loads(resp.read().decode("utf-8"))
@@ -188,13 +208,12 @@ def main(page: ft.Page):
         except Exception as ex:
             status_text.value = f"Search Error: {str(ex)}"
         page.update()
-
     search_loc_btn = ft.IconButton(icon=ft.Icons.SEARCH, bgcolor=ft.Colors.INDIGO_700, icon_color=ft.Colors.WHITE, on_click=search_or_parse_location)
     city_dropdown = ft.Dropdown(label="Quick Preset Cities", value="Mumbai (NSE)", options=[ft.dropdown.Option(c) for c in CITIES.keys()], on_change=on_city_change, dense=True)
 
     now_init = datetime.now()
     selected_date_state = {"date": now_init.strftime("%Y-%m-%d")}
-    date_btn = ft.ElevatedButton(text=f"Date: {selected_date_state['date']}", icon=ft.Icons.CALENDAR_MONTH, on_click=lambda e: page.open(date_picker), expand=True)
+    date_btn = ft.ElevatedButton(text=f"Date: {selected_date_state['date']}", icon=ft.Icons.CALENDAR_MONTH, on_click=lambda e: open_overlay(date_picker), expand=True)
 
     def on_date_picked(e):
         if date_picker.value:
@@ -234,6 +253,7 @@ def main(page: ft.Page):
         "is_horary": False, "horary_num": None, "moon_deg": 0.0, "ayanamsa": 0.0,
         "timeline_data": None,
     }
+    scroll_rows_cache = {}
 
     rp_table_container = ft.Column()
     houses_table_container = ft.Column()
@@ -361,7 +381,6 @@ def main(page: ft.Page):
         apply_4step_highlight()
         render_all()
         page.update()
-
     def render_4step_panel():
         if not state["houses_data"]:
             return
@@ -378,6 +397,7 @@ def main(page: ft.Page):
             ft.Container(content=ft.Text("Sext", size=10, color=ft.Colors.WHITE), bgcolor=ft.Colors.TEAL_700, padding=3, border_radius=3),
         ], spacing=4, wrap=True)
         four_step_container.controls = [ft.Divider(height=12), ft.Text("4. Sunil Gondhalekar 4-Step Theory", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.GREEN_300 if dark else ft.Colors.GREEN_900), legend, ft.Row(step_btns, spacing=6, wrap=True), ft.Row(r1, spacing=4), ft.Row(r2, spacing=4)]
+
     def on_dasha_node_tap(node_key, can_expand):
         dismiss_keyboard()
         lords_chain = node_key.split(">")
@@ -422,8 +442,6 @@ def main(page: ft.Page):
             return
         dark = is_dark_active()
         vimshottari_container.controls = [ft.Divider(height=15), ft.Text("5. Vimshottari Dasha (Tap Period to Highlight)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.PURPLE_200 if dark else ft.Colors.DEEP_PURPLE_800), ft.Column(build_dasha_level_ui(state["mahadashas"], 0, "", []), spacing=2)]
-
-    scroll_rows_cache = {}
 
     def build_frozen_table(headers, widths, data_rows, row_border_color, dark, row_ps_list=None, use_lazy_list=False, table_id="default"):
         frozen_col = [make_cell(headers[0], True, widths[0])]
@@ -487,7 +505,7 @@ def main(page: ft.Page):
         rp_table_container.controls = [ft.Text("1. Horary Ruling Planets" if state["is_horary"] else "1. Ruling Planets (RP)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800), build_frozen_table(["Factor", "SGL", "STL", "SBL", "SSL"], [115, 46, 46, 46, 46], state["rp_data"], rb, dark, table_id="rp"), ft.Divider(height=10, color=ft.Colors.TRANSPARENT)]
         houses_table_container.controls = [ft.Text("2. Horary Placidus Houses" if state["is_horary"] else "2. Placidus Houses", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"], [52, 46, 82, 42, 42, 42, 42, 42], state["houses_data"], rb, dark, table_id="houses")]
         planets_table_container.controls = [ft.Divider(height=12, color=ft.Colors.TRANSPARENT), ft.Text("3. Planets Positions (Underlined Bold = PS)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["Planet", "Occ", "Position", "Sign", "PS", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], [60, 46, 82, 46, 46, 74, 74, 42, 42, 42, 42, 42], state["planets_data"], rb, dark, table_id="planets")]
-    
+
     def render_timeline():
         td = state["timeline_data"]
         if not td:
@@ -559,14 +577,14 @@ def main(page: ft.Page):
         with gzip.open(fpath, "wt", encoding="utf-8") as f:
             json.dump(save_obj, f, separators=(",", ":"))
         kb = round(os.path.getsize(fpath) / 1024.0, 2)
-        page.close(save_dialog)
+        close_overlay(save_dialog)
         status_text.value = f"Saved '{raw_name}' ({kb} KB) Offline!"
         page.update()
 
     save_dialog = ft.AlertDialog(
         title=ft.Text("Save Chart Offline (~1 KB)"),
         content=save_name_input,
-        actions=[ft.TextButton("Cancel", on_click=lambda e: page.close(save_dialog)), ft.ElevatedButton("Save", on_click=confirm_save_chart)],
+        actions=[ft.TextButton("Cancel", on_click=lambda e: close_overlay(save_dialog)), ft.ElevatedButton("Save", on_click=confirm_save_chart)],
     )
 
     def open_save_dialog(e):
@@ -576,10 +594,10 @@ def main(page: ft.Page):
             page.update()
             return
         save_name_input.value = f"Horary_{state['horary_num']}_{selected_date_state['date']}" if state["is_horary"] else f"Chart_{selected_date_state['date']}_{hour_dropdown.value}{min_dropdown.value}"
-        page.open(save_dialog)
+        open_overlay(save_dialog)
 
     saved_list_col = ft.Column(scroll=ft.ScrollMode.AUTO, height=300)
-    saved_dialog = ft.AlertDialog(title=ft.Text("Saved Offline Charts"), content=saved_list_col, actions=[ft.TextButton("Close", on_click=lambda e: page.close(saved_dialog))])
+    saved_dialog = ft.AlertDialog(title=ft.Text("Saved Offline Charts"), content=saved_list_col, actions=[ft.TextButton("Close", on_click=lambda e: close_overlay(saved_dialog))])
 
     def load_saved_file(fpath):
         try:
@@ -603,7 +621,7 @@ def main(page: ft.Page):
             horary_banner.content.value = f"KP HORARY MODE — Number #{state['horary_num']}"
             horary_banner.visible = state["is_horary"]
             status_text.value = f"Loaded Offline: {data.get('title')} ({data['date']} {data['time']})"
-            page.close(saved_dialog)
+            close_overlay(saved_dialog)
             render_all()
             page.update()
         except Exception as ex:
@@ -630,7 +648,7 @@ def main(page: ft.Page):
                     ft.TextButton(text=f"{fn[:-4]} ({kb} KB)", on_click=lambda e, p=fp: load_saved_file(p), expand=True),
                     ft.IconButton(icon=ft.Icons.DELETE, icon_color=ft.Colors.RED_400, on_click=lambda e, p=fp: delete_saved_file(p)),
                 ]))
-        page.open(saved_dialog)
+        open_overlay(saved_dialog)
 
     def calculate_chart(e):
         dismiss_keyboard()
@@ -645,7 +663,7 @@ def main(page: ft.Page):
                 horary_val = int(horary_raw)
 
             loading_ring.visible = True
-            status_text.value = "Connecting to Swiss Ephemeris Server..."
+            status_text.value = "Connecting to Swiss Ephemeris Server (may take 30-50s if waking up)..."
             page.update()
 
             lat, lon = float(lat_input.value.strip()), float(lon_input.value.strip())
@@ -655,7 +673,7 @@ def main(page: ft.Page):
 
             payload = json.dumps({"lat": lat, "lon": lon, "date": date_str, "time": time_str, "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "horary_num": horary_val}).encode("utf-8")
             req = urllib.request.Request(API_URL, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=45) as resp:
+            with urllib.request.urlopen(req, timeout=60) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
 
             state["is_horary"], state["horary_num"] = data.get("is_horary", False), horary_val
@@ -725,15 +743,11 @@ def main(page: ft.Page):
         four_step_container, vimshottari_container, timeline_container,
     ], scroll=ft.ScrollMode.AUTO, expand=True)
 
-    zoomable_view = ft.InteractiveViewer(
-        min_scale=0.6,
-        max_scale=4.0,
-        pan_enabled=True,
-        scale_enabled=True,
-        content=ft.GestureDetector(content=main_scroll_view, on_tap=dismiss_keyboard),
-        expand=True,
-    )
-
-    page.add(ft.SafeArea(content=zoomable_view, expand=True))
+    page.add(ft.SafeArea(content=main_scroll_view, expand=True))
 
 ft.app(target=main)
+
+
+
+
+
