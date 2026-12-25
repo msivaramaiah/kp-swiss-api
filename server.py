@@ -255,8 +255,9 @@ def calculate_kp(req: ChartRequest):
             h_loc = planet_occ_map[p_name]
             s_name = SIGNS[int(norm360(p_deg) // 30)]
             sgl, stl, sbl, ssl, sssl = planets_lords_map[p_name]
-            # KP Rule: PS exists if no planet is in its star OR planet is in its own star
-            has_ps = (p_name not in occupied_star_lords) or (stl == p_name)
+            # KP Rule: PS exists ONLY if NO OTHER planet is in its star
+            others_in_star = [op for op, lords in planets_lords_map.items() if lords[1] == p_name and op != p_name]
+            has_ps = (len(others_in_star) == 0)
             if has_ps:
                 ps_planets.append(p_name)
             ps_val = "True" if has_ps else "-"
@@ -269,6 +270,7 @@ def calculate_kp(req: ChartRequest):
                 ps_val, ", ".join(own_u) if own_u else "-", ", ".join(own_t) if own_t else "-",
                 sgl, stl, sbl, ssl, sssl
             ])
+
 
         day_lord = WEEKDAY_LORDS[(dt_ist - timedelta(hours=6)).weekday()]
         _, asc_sgl, asc_stl, asc_sbl, asc_ssl, _ = get_kp_lords_5(cusps[0])
@@ -366,13 +368,14 @@ def csl_timeline(req: CslTimelineRequest):
             p_degs["Ke"] = norm360(p_degs["Ra"] + 180.0)
 
             p_lords_temp = {}
-            occ_stars_t = set()
             for p_name in planet_order:
                 _, p_sgl, p_stl, p_sbl, _, _ = get_kp_lords_5(p_degs[p_name])
                 p_lords_temp[p_name] = (p_sgl, p_stl, p_sbl)
-                occ_stars_t.add(p_stl)
 
-            ps_t = [p for p in planet_order if (p not in occ_stars_t) or (p_lords_temp[p][1] == p)]
+            ps_t = [
+                p for p in planet_order
+                if len([op for op in planet_order if p_lords_temp[op][1] == p and op != p]) == 0
+            ]
             row_ps_list.append(ps_t)
 
             planet_cols = []
