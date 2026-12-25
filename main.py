@@ -279,7 +279,7 @@ def main(page: ft.Page):
         }
         return mapping.get(aspect_name, ft.Colors.BLUE_800), ft.Colors.WHITE
 
-    def make_cell(text, is_header=False, width=None, custom_ps_set=None):
+        def make_cell(text, is_header=False, width=None, custom_ps_set=None):
         dark = is_dark_active()
         token = normalize_token(text)
         tokens_in_cell = [t.strip() for t in token.split(",")]
@@ -305,12 +305,26 @@ def main(page: ft.Page):
             bg_color = ft.Colors.TRANSPARENT
             txt_color = (ft.Colors.RED_300 if dark else ft.Colors.RED_700) if "(R)" in text else ((ft.Colors.GREEN_300 if dark else ft.Colors.GREEN_800) if text == "True" else (ft.Colors.WHITE70 if dark else ft.Colors.BLACK87))
 
-        weight = ft.FontWeight.BOLD if (is_header or is_ps_planet or is_word_hl or is_dasha_hl or is_step_pri or is_step_asp or text == "True" or token.startswith("H") or len(token) == 2) else ft.FontWeight.NORMAL
-        txt_style = ft.TextStyle(decoration=ft.TextDecoration.UNDERLINE, decoration_thickness=2) if is_ps_planet else None
+        if is_ps_planet:
+            weight = ft.FontWeight.W_900
+        elif is_header or is_word_hl or is_dasha_hl or is_step_pri or is_step_asp or text == "True" or token.startswith("H") or len(token) == 2:
+            weight = ft.FontWeight.BOLD
+        else:
+            weight = ft.FontWeight.NORMAL
+
+        cell_inner = ft.Container(
+            content=ft.Text(text, size=12.5, weight=weight, color=txt_color, text_align=ft.TextAlign.CENTER),
+            padding=ft.padding.only(bottom=2),
+            border=ft.border.only(bottom=ft.BorderSide(2.2, txt_color if is_ps_planet else ft.Colors.TRANSPARENT)),
+        )
 
         return ft.Container(
-            content=ft.Text(text, size=11, weight=weight, color=txt_color, style=txt_style, text_align=ft.TextAlign.CENTER),
-            bgcolor=bg_color, padding=ft.padding.symmetric(horizontal=3, vertical=5), border_radius=4, width=width,
+            content=cell_inner,
+            alignment=ft.alignment.center,
+            bgcolor=bg_color,
+            padding=ft.padding.symmetric(horizontal=3, vertical=5),
+            border_radius=4,
+            width=width,
             on_click=(lambda e, w=text: on_word_tap(w)) if not is_header else None,
         )
 
@@ -442,10 +456,10 @@ def main(page: ft.Page):
             return
         dark = is_dark_active()
         rb = ft.Colors.GREY_800 if dark else ft.Colors.GREY_300
-        rp_table_container.controls = [ft.Text("1. Horary Ruling Planets" if state["is_horary"] else "1. Ruling Planets (RP)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800), build_frozen_table(["Factor", "SGL", "STL", "SBL", "SSL"], [105, 42, 42, 42, 42], state["rp_data"], rb, dark), ft.Divider(height=10, color=ft.Colors.TRANSPARENT)]
-        houses_table_container.controls = [ft.Text("2. Horary Placidus Houses" if state["is_horary"] else "2. Placidus Houses", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"], [48, 42, 74, 38, 38, 38, 38, 38], state["houses_data"], rb, dark)]
-        planets_table_container.controls = [ft.Divider(height=12, color=ft.Colors.TRANSPARENT), ft.Text("3. Planets Positions (Underlined Bold = PS)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["Planet", "Occ", "Position", "Sign", "PS", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], [54, 42, 74, 42, 42, 68, 68, 38, 38, 38, 38, 38], state["planets_data"], rb, dark)]
-
+        rp_table_container.controls = [ft.Text("1. Horary Ruling Planets" if state["is_horary"] else "1. Ruling Planets (RP)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800), build_frozen_table(["Factor", "SGL", "STL", "SBL", "SSL"], [115, 46, 46, 46, 46], state["rp_data"], rb, dark), ft.Divider(height=10, color=ft.Colors.TRANSPARENT)]
+        houses_table_container.controls = [ft.Text("2. Horary Placidus Houses" if state["is_horary"] else "2. Placidus Houses", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"], [52, 46, 82, 42, 42, 42, 42, 42], state["houses_data"], rb, dark)]
+        planets_table_container.controls = [ft.Divider(height=12, color=ft.Colors.TRANSPARENT), ft.Text("3. Planets Positions (Underlined Bold = PS)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["Planet", "Occ", "Position", "Sign", "PS", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], [60, 46, 82, 46, 46, 74, 74, 42, 42, 42, 42, 42], state["planets_data"], rb, dark)]
+    
     def render_timeline():
         td = state["timeline_data"]
         if not td:
@@ -458,17 +472,18 @@ def main(page: ft.Page):
         house_widths = []
         for i in range(1, 13):
             house_headers.extend([f"H{i} SGL", f"H{i} STL", f"H{i} SBL"])
-            house_widths.extend([46, 46, 46])
+            house_widths.extend([52, 52, 52])
 
         planet_order = ["Su", "Mo", "Ma", "Ra", "Ju", "Sa", "Me", "Ke", "Ve"]
         planet_headers = []
         planet_widths = []
         for p in planet_order:
             planet_headers.extend([f"{p} SGL", f"{p} STL", f"{p} SBL", f"{p} Occ", f"{p} Own"])
-            planet_widths.extend([46, 46, 46, 48, 66])
+            planet_widths.extend([52, 52, 52, 54, 74])
 
         headers = ["Time"] + house_headers + planet_headers
-        widths = [64] + house_widths + planet_widths
+        widths = [72] + house_widths + planet_widths
+
         use_lazy = len(td["rows"]) > 30
         t_table = build_frozen_table(headers, widths, td["rows"], rb, dark, row_ps_list=td.get("row_ps_list"), use_lazy_list=use_lazy)
 
