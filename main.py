@@ -533,26 +533,6 @@ def main(page: ft.Page):
             t_table,
         ]
 
-    def fetch_csl_timeline(span_mins):
-        dismiss_keyboard()
-        try:
-            loading_ring.visible = True
-            status_text.value = f"Calculating Lagna CSL transitions (±{span_mins} mins)..."
-            page.update()
-            payload = json.dumps({"lat": float(lat_input.value.strip()), "lon": float(lon_input.value.strip()), "date": selected_date_state["date"], "time": f"{hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value}", "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "span_minutes": span_mins}).encode("utf-8")
-            req = urllib.request.Request(TIMELINE_API_URL, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                state["timeline_data"] = json.loads(resp.read().decode("utf-8"))
-            status_text.value = f"Lagna CSL Table Ready: {state['timeline_data']['total_changes']} transitions (±{span_mins}m)"
-            scroll_rows_cache.pop("timeline", None)  # <--- ఇక్కడ ఈ లైన్ యాడ్ చేయండి
-            render_timeline()
-        except Exception as ex:
-            status_text.value = f"Timeline Error: {str(ex)}"
-        finally:
-            loading_ring.visible = False
-            page.update()
-
-
     def render_all():
         render_tables()
         render_4step_panel()
