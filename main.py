@@ -423,7 +423,9 @@ def main(page: ft.Page):
         dark = is_dark_active()
         vimshottari_container.controls = [ft.Divider(height=15), ft.Text("5. Vimshottari Dasha (Tap Period to Highlight)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.PURPLE_200 if dark else ft.Colors.DEEP_PURPLE_800), ft.Column(build_dasha_level_ui(state["mahadashas"], 0, "", []), spacing=2)]
 
-    def build_frozen_table(headers, widths, data_rows, row_border_color, dark, row_ps_list=None, use_lazy_list=False):
+        scroll_rows_cache = {}
+
+    def build_frozen_table(headers, widths, data_rows, row_border_color, dark, row_ps_list=None, use_lazy_list=False, table_id="default"):
         frozen_col = [make_cell(headers[0], True, widths[0])]
         header_row = ft.Row([make_cell(h, True, w) for h, w in zip(headers[1:], widths[1:])], spacing=2)
 
@@ -441,24 +443,50 @@ def main(page: ft.Page):
                     )
                 )
             full_header = ft.Row([make_cell(h, True, w) for h, w in zip(headers, widths)], spacing=2)
+            if table_id in scroll_rows_cache:
+                cached_lv = scroll_rows_cache[table_id]["lv"]
+                cached_hdr = scroll_rows_cache[table_id]["hdr"]
+                cached_hdr.controls = full_header.controls
+                cached_lv.controls = list_items
+                return scroll_rows_cache[table_id]["root"]
             lv = ft.ListView(controls=list_items, height=420, spacing=0)
-            return ft.Row([ft.Column([full_header, lv], spacing=0)], scroll=ft.ScrollMode.ALWAYS)
+            root_row = ft.Row([ft.Column([full_header, lv], spacing=0)], scroll=ft.ScrollMode.ALWAYS)
+            scroll_rows_cache[table_id] = {"root": root_row, "lv": lv, "hdr": full_header}
+            return root_row
 
         scroll_rows = [header_row]
         for idx, row in enumerate(data_rows):
             ps_set = set(row_ps_list[idx]) if row_ps_list else None
             frozen_col.append(ft.Container(content=make_cell(row[0], False, widths[0], ps_set), border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))))
             scroll_rows.append(ft.Container(content=ft.Row([make_cell(val, False, w, ps_set) for val, w in zip(row[1:], widths[1:])], spacing=2), border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))))
-        return ft.Row([ft.Container(content=ft.Column(frozen_col, spacing=0), border=ft.border.only(right=ft.BorderSide(1.5, ft.Colors.INDIGO_400 if dark else ft.Colors.INDIGO_200)), padding=ft.padding.only(right=2)), ft.Row([ft.Column(scroll_rows, spacing=0)], scroll=ft.ScrollMode.ALWAYS, expand=True)], spacing=2, vertical_alignment=ft.CrossAxisAlignment.START)
+
+        if table_id in scroll_rows_cache and "frozen_col" in scroll_rows_cache[table_id]:
+            c_obj = scroll_rows_cache[table_id]
+            c_obj["frozen_col"].controls = frozen_col
+            c_obj["scroll_col"].controls = scroll_rows
+            return c_obj["root"]
+
+        f_col_ctrl = ft.Column(frozen_col, spacing=0)
+        s_col_ctrl = ft.Column(scroll_rows, spacing=0)
+        root_row = ft.Row(
+            [
+                ft.Container(content=f_col_ctrl, border=ft.border.only(right=ft.BorderSide(1.5, ft.Colors.INDIGO_400 if dark else ft.Colors.INDIGO_200)), padding=ft.padding.only(right=2)),
+                ft.Row([s_col_ctrl], scroll=ft.ScrollMode.ALWAYS, expand=True),
+            ],
+            spacing=2,
+            vertical_alignment=ft.CrossAxisAlignment.START,
+        )
+        scroll_rows_cache[table_id] = {"root": root_row, "frozen_col": f_col_ctrl, "scroll_col": s_col_ctrl}
+        return root_row
 
     def render_tables():
         if not state["houses_data"] or not state["planets_data"]:
             return
         dark = is_dark_active()
         rb = ft.Colors.GREY_800 if dark else ft.Colors.GREY_300
-        rp_table_container.controls = [ft.Text("1. Horary Ruling Planets" if state["is_horary"] else "1. Ruling Planets (RP)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800), build_frozen_table(["Factor", "SGL", "STL", "SBL", "SSL"], [115, 46, 46, 46, 46], state["rp_data"], rb, dark), ft.Divider(height=10, color=ft.Colors.TRANSPARENT)]
-        houses_table_container.controls = [ft.Text("2. Horary Placidus Houses" if state["is_horary"] else "2. Placidus Houses", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"], [52, 46, 82, 42, 42, 42, 42, 42], state["houses_data"], rb, dark)]
-        planets_table_container.controls = [ft.Divider(height=12, color=ft.Colors.TRANSPARENT), ft.Text("3. Planets Positions (Underlined Bold = PS)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["Planet", "Occ", "Position", "Sign", "PS", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], [60, 46, 82, 46, 46, 74, 74, 42, 42, 42, 42, 42], state["planets_data"], rb, dark)]
+        rp_table_container.controls = [ft.Text("1. Horary Ruling Planets" if state["is_horary"] else "1. Ruling Planets (RP)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800), build_frozen_table(["Factor", "SGL", "STL", "SBL", "SSL"], [115, 46, 46, 46, 46], state["rp_data"], rb, dark, table_id="rp"), ft.Divider(height=10, color=ft.Colors.TRANSPARENT)]
+        houses_table_container.controls = [ft.Text("2. Horary Placidus Houses" if state["is_horary"] else "2. Placidus Houses", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"], [52, 46, 82, 42, 42, 42, 42, 42], state["houses_data"], rb, dark, table_id="houses")]
+        planets_table_container.controls = [ft.Divider(height=12, color=ft.Colors.TRANSPARENT), ft.Text("3. Planets Positions (Underlined Bold = PS)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["Planet", "Occ", "Position", "Sign", "PS", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], [60, 46, 82, 46, 46, 74, 74, 42, 42, 42, 42, 42], state["planets_data"], rb, dark, table_id="planets")]
     
     def render_timeline():
         td = state["timeline_data"]
@@ -485,7 +513,7 @@ def main(page: ft.Page):
         widths = [72] + house_widths + planet_widths
 
         use_lazy = len(td["rows"]) > 30
-        t_table = build_frozen_table(headers, widths, td["rows"], rb, dark, row_ps_list=td.get("row_ps_list"), use_lazy_list=use_lazy)
+        t_table = build_frozen_table(headers, widths, td["rows"], rb, dark, row_ps_list=td.get("row_ps_list"), use_lazy_list=use_lazy, table_id="timeline")
 
         timeline_container.controls = [
             ft.Divider(height=15),
@@ -504,6 +532,26 @@ def main(page: ft.Page):
             ft.Divider(height=4, color=ft.Colors.TRANSPARENT),
             t_table,
         ]
+
+    def fetch_csl_timeline(span_mins):
+        dismiss_keyboard()
+        try:
+            loading_ring.visible = True
+            status_text.value = f"Calculating Lagna CSL transitions (±{span_mins} mins)..."
+            page.update()
+            payload = json.dumps({"lat": float(lat_input.value.strip()), "lon": float(lon_input.value.strip()), "date": selected_date_state["date"], "time": f"{hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value}", "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "span_minutes": span_mins}).encode("utf-8")
+            req = urllib.request.Request(TIMELINE_API_URL, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                state["timeline_data"] = json.loads(resp.read().decode("utf-8"))
+            status_text.value = f"Lagna CSL Table Ready: {state['timeline_data']['total_changes']} transitions (±{span_mins}m)"
+            scroll_rows_cache.pop("timeline", None)  # <--- ఇక్కడ ఈ లైన్ యాడ్ చేయండి
+            render_timeline()
+        except Exception as ex:
+            status_text.value = f"Timeline Error: {str(ex)}"
+        finally:
+            loading_ring.visible = False
+            page.update()
+
 
     def render_all():
         render_tables()
@@ -571,6 +619,7 @@ def main(page: ft.Page):
             state["mahadashas"] = get_mahadashas(data["moon_deg"], dt_ist)
             state["expanded_nodes"], state["timeline_data"] = set(), None
             clear_all_highlights()
+            scroll_rows_cache.clear()
             horary_banner.content.value = f"KP HORARY MODE — Number #{state['horary_num']}"
             horary_banner.visible = state["is_horary"]
             status_text.value = f"Loaded Offline: {data.get('title')} ({data['date']} {data['time']})"
@@ -637,6 +686,7 @@ def main(page: ft.Page):
             state["mahadashas"] = get_mahadashas(data["moon_deg"], dt_ist)
             state["expanded_nodes"] = set()
             clear_all_highlights()
+            scroll_rows_cache.clear()
 
             horary_banner.content.value = f"KP HORARY MODE ACTIVE — Number #{horary_val}"
             horary_banner.visible = state["is_horary"]
@@ -695,6 +745,15 @@ def main(page: ft.Page):
         four_step_container, vimshottari_container, timeline_container,
     ], scroll=ft.ScrollMode.AUTO, expand=True)
 
-    page.add(ft.SafeArea(content=ft.GestureDetector(content=main_scroll_view, on_tap=dismiss_keyboard), expand=True))
+    zoomable_view = ft.InteractiveViewer(
+        min_scale=0.6,
+        max_scale=4.0,
+        pan_enabled=True,
+        scale_enabled=True,
+        content=ft.GestureDetector(content=main_scroll_view, on_tap=dismiss_keyboard),
+        expand=True,
+    )
+
+    page.add(ft.SafeArea(content=zoomable_view, expand=True))
 
 ft.app(target=main)
