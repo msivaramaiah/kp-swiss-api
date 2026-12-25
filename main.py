@@ -725,6 +725,18 @@ def main(page: ft.Page):
     csl_12h_btn = ft.ElevatedButton(text="Lagna CSL (±12h)", icon=ft.Icons.SCHEDULE, bgcolor=ft.Colors.BROWN_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(720), height=38)
 
     apply_theme_colors()
+    
+    zoomable_tables = ft.InteractiveViewer(
+        min_scale=0.8,
+        max_scale=3.0,
+        pan_enabled=True,
+        scale_enabled=True,
+        content=ft.Column([
+            rp_table_container,
+            houses_table_container,
+            planets_table_container,
+        ]),
+    )
 
     main_scroll_view = ft.Column([
         dummy_focus, app_title,
@@ -739,7 +751,7 @@ def main(page: ft.Page):
         ft.Row([go_btn, loading_ring], alignment=ft.MainAxisAlignment.CENTER, spacing=8),
         ft.Row([save_btn, load_btn, csl_30m_btn, csl_12h_btn], spacing=6, wrap=True),
         horary_banner, status_text, selected_info, ft.Divider(),
-        rp_table_container, houses_table_container, planets_table_container,
+        zoomable_tables,
         four_step_container, vimshottari_container, timeline_container,
     ], scroll=ft.ScrollMode.AUTO, expand=True)
 
