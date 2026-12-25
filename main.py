@@ -174,7 +174,7 @@ def main(page: ft.Page):
                 page.update()
                 return
         try:
-            geo_url = f"https://openstreetmap.org{urllib.parse.quote(query)}&format=json&limit=1"
+            geo_url = "https://" + "nominatim.openstreetmap.org/search?q=" + f"{urllib.parse.quote(query)}&format=json&limit=1"
             req = urllib.request.Request(geo_url, headers={"User-Agent": "KPAstrologyProApp/1.0"})
             with urllib.request.urlopen(req, timeout=10) as resp:
                 results = json.loads(resp.read().decode("utf-8"))
@@ -279,7 +279,7 @@ def main(page: ft.Page):
         }
         return mapping.get(aspect_name, ft.Colors.BLUE_800), ft.Colors.WHITE
 
-        def make_cell(text, is_header=False, width=None, custom_ps_set=None):
+    def make_cell(text, is_header=False, width=None, custom_ps_set=None):
         dark = is_dark_active()
         token = normalize_token(text)
         tokens_in_cell = [t.strip() for t in token.split(",")]
