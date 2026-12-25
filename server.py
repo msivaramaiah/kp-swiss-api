@@ -189,7 +189,7 @@ def get_cusps_at_dt(dt_ist, calc_lat, lon, ayanamsa_type):
 
 @app.get("/")
 def health_check():
-    return {"status": "online", "engine": "Swiss Ephemeris KP Pro v4"}
+    return {"status": "online", "engine": "Swiss Ephemeris KP Pro v5"}
 
 @app.post("/calculate")
 def calculate_kp(req: ChartRequest):
@@ -250,11 +250,16 @@ def calculate_kp(req: ChartRequest):
                 house_owners[sgl].append(h_label)
 
         planets_list = []
+        ps_planets = []
         for p_name, (p_deg, is_retro) in planets.items():
             h_loc = planet_occ_map[p_name]
             s_name = SIGNS[int(norm360(p_deg) // 30)]
             sgl, stl, sbl, ssl, sssl = planets_lords_map[p_name]
-            ps_val = "True" if (p_name not in occupied_star_lords or stl == p_name) else "-"
+            # KP Rule: PS exists if no planet is in its star OR planet is in its own star
+            has_ps = (p_name not in occupied_star_lords) or (stl == p_name)
+            if has_ps:
+                ps_planets.append(p_name)
+            ps_val = "True" if has_ps else "-"
             owned = house_owners.get(p_name, [])
             own_u = [h for h in owned if h not in occupied_houses]
             own_t = [h for h in owned if h in occupied_houses]
@@ -281,6 +286,7 @@ def calculate_kp(req: ChartRequest):
             "moon_deg": planets["Mo"][0],
             "is_horary": req.horary_num is not None,
             "horary_num": req.horary_num,
+            "ps_planets": ps_planets,
             "rp_data": rp_list,
             "houses_data": houses_list,
             "planets_data": planets_list,
@@ -341,6 +347,8 @@ def csl_timeline(req: CslTimelineRequest):
         flags = (swe.FLG_MOSEPH | swe.FLG_SPEED) if use_manual else (swe.FLG_MOSEPH | swe.FLG_SIDEREAL | swe.FLG_SPEED)
 
         rows = []
+        row_ps_list = []
+
         for t_dt, cusps in transitions:
             house_cols = []
             house_owners = {p: [] for p in planet_order}
@@ -357,11 +365,20 @@ def csl_timeline(req: CslTimelineRequest):
                 p_degs[p_name] = norm360(xx[0] - ayan_t) if use_manual else norm360(xx[0])
             p_degs["Ke"] = norm360(p_degs["Ra"] + 180.0)
 
+            p_lords_temp = {}
+            occ_stars_t = set()
+            for p_name in planet_order:
+                _, p_sgl, p_stl, p_sbl, _, _ = get_kp_lords_5(p_degs[p_name])
+                p_lords_temp[p_name] = (p_sgl, p_stl, p_sbl)
+                occ_stars_t.add(p_stl)
+
+            ps_t = [p for p in planet_order if (p not in occ_stars_t) or (p_lords_temp[p][1] == p)]
+            row_ps_list.append(ps_t)
+
             planet_cols = []
             for p_name in planet_order:
-                deg = p_degs[p_name]
-                _, p_sgl, p_stl, p_sbl, _, _ = get_kp_lords_5(deg)
-                occ_h = get_house_for_planet(deg, cusps)
+                p_sgl, p_stl, p_sbl = p_lords_temp[p_name]
+                occ_h = get_house_for_planet(p_degs[p_name], cusps)
                 own_h = ", ".join(house_owners[p_name]) if house_owners[p_name] else "-"
                 planet_cols.extend([p_sgl, p_stl, p_sbl, occ_h, own_h])
 
@@ -372,6 +389,7 @@ def csl_timeline(req: CslTimelineRequest):
             "base_time": req.time,
             "total_changes": len(rows),
             "rows": rows,
+            "row_ps_list": row_ps_list,
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
