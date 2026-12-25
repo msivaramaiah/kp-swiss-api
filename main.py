@@ -91,7 +91,7 @@ def main(page: ft.Page):
         return page.platform_brightness == ft.Brightness.DARK
 
     app_title = ft.Text("KP Astrology Pro (Swiss Ephemeris)", size=17, weight=ft.FontWeight.BOLD)
-    status_text = ft.Text("Ready (RVA NKPA, Horary 1-249 & Offline Save)", size=12, weight=ft.FontWeight.W_500)
+    status_text = ft.Text("Ready (NKPA, Horary 1-249 & Offline Save)", size=12, weight=ft.FontWeight.W_500)
     selected_info = ft.Text("Tap any Planet/House, Dasha period, or 4-Step Theory below.", size=12, italic=True)
     loading_ring = ft.ProgressRing(width=20, height=20, stroke_width=2, visible=False)
     dummy_focus = ft.TextField(width=1, height=1, opacity=0, read_only=True)
@@ -210,7 +210,7 @@ def main(page: ft.Page):
     sec_dropdown = ft.Dropdown(label="Sec", value="00", options=[ft.dropdown.Option(f"{s:02d}") for s in range(60)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
     ayanamsa_dropdown = ft.Dropdown(
         label="Ayanamsa", value="KP_NKPA",
-        options=[ft.dropdown.Option("KP_NKPA", "KP New (NKPA - RVA)"), ft.dropdown.Option("KP_NEW", "KP New (VP291)"), ft.dropdown.Option("KP_OLD", "KP Old (Original)")],
+        options=[ft.dropdown.Option("KP_NKPA", "KP New (KP_NKPA)"), ft.dropdown.Option("KP_NEW", "KP New (VP291)"), ft.dropdown.Option("KP_OLD", "KP Old (Original)")],
         on_change=lambda e: dismiss_keyboard(), expand=True, dense=True,
     )
     node_dropdown = ft.Dropdown(
