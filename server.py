@@ -161,17 +161,28 @@ def get_kp_lords_5(deg):
 
     return sign_name, sign_lord, star_lord, sub_lord, ss_lord, sss_lord
 
-def get_house_for_planet(p_deg, cusps):
+def get_house_for_planet(p_deg, cusps, cusp_orb=3.3333):
+    base_idx = 0
     for i in range(12):
         c_start = cusps[i]
         c_end = cusps[(i + 1) % 12]
         if c_start < c_end:
             if c_start <= p_deg < c_end:
-                return f"H{i+1}"
+                base_idx = i
+                break
         else:
             if p_deg >= c_start or p_deg < c_end:
-                return f"H{i+1}"
-    return "H1"
+                base_idx = i
+                break
+
+    base_h = f"H{base_idx + 1}"
+    next_idx = (base_idx + 1) % 12
+    next_cusp_deg = cusps[next_idx]
+    diff_to_next = (next_cusp_deg - p_deg) % 360.0
+    if 0 < diff_to_next <= cusp_orb:
+        next_h = f"H{next_idx + 1}"
+        return f"{base_h}, {next_h} (Conj)", base_h
+    return base_h, base_h
 
 def get_cusps_at_dt(dt_ist, calc_lat, lon, ayanamsa_type):
     dt_utc = dt_ist - timedelta(hours=5, minutes=30)
@@ -230,13 +241,13 @@ def calculate_kp(req: ChartRequest):
         planets_deg_map, planets_lords_map, planet_occ_map = {}, {}, {}
 
         for p_name, (p_deg, _) in planets.items():
-            h_loc = get_house_for_planet(p_deg, cusps)
+            h_loc_display, base_h = get_house_for_planet(p_deg, cusps)
             _, sgl, stl, sbl, ssl, sssl = get_kp_lords_5(p_deg)
-            occupied_houses.add(h_loc)
+            occupied_houses.add(base_h)
             occupied_star_lords.add(stl)
             planets_deg_map[p_name] = p_deg
             planets_lords_map[p_name] = [sgl, stl, sbl, ssl, sssl]
-            planet_occ_map[p_name] = h_loc
+            planet_occ_map[p_name] = h_loc_display
 
         houses_list, cusps_lords_list = [], []
         house_owners = {p: [] for p in planets.keys()}
@@ -255,7 +266,6 @@ def calculate_kp(req: ChartRequest):
             h_loc = planet_occ_map[p_name]
             s_name = SIGNS[int(norm360(p_deg) // 30)]
             sgl, stl, sbl, ssl, sssl = planets_lords_map[p_name]
-            # KP Rule: PS exists ONLY if NO OTHER planet is in its star
             others_in_star = [op for op, lords in planets_lords_map.items() if lords[1] == p_name and op != p_name]
             has_ps = (len(others_in_star) == 0)
             if has_ps:
@@ -270,7 +280,6 @@ def calculate_kp(req: ChartRequest):
                 ps_val, ", ".join(own_u) if own_u else "-", ", ".join(own_t) if own_t else "-",
                 sgl, stl, sbl, ssl, sssl
             ])
-
 
         day_lord = WEEKDAY_LORDS[(dt_ist - timedelta(hours=6)).weekday()]
         _, asc_sgl, asc_stl, asc_sbl, asc_ssl, _ = get_kp_lords_5(cusps[0])
@@ -350,6 +359,7 @@ def csl_timeline(req: CslTimelineRequest):
 
         rows = []
         row_ps_list = []
+        row_planets_deg = []
 
         for t_dt, cusps in transitions:
             house_cols = []
@@ -366,6 +376,7 @@ def csl_timeline(req: CslTimelineRequest):
                 xx, _ = swe.calc_ut(jd_t, pid, flags)
                 p_degs[p_name] = norm360(xx[0] - ayan_t) if use_manual else norm360(xx[0])
             p_degs["Ke"] = norm360(p_degs["Ra"] + 180.0)
+            row_planets_deg.append(p_degs)
 
             p_lords_temp = {}
             for p_name in planet_order:
@@ -381,7 +392,7 @@ def csl_timeline(req: CslTimelineRequest):
             planet_cols = []
             for p_name in planet_order:
                 p_sgl, p_stl, p_sbl = p_lords_temp[p_name]
-                occ_h = get_house_for_planet(p_degs[p_name], cusps)
+                occ_h, _ = get_house_for_planet(p_degs[p_name], cusps)
                 own_h = ", ".join(house_owners[p_name]) if house_owners[p_name] else "-"
                 planet_cols.extend([p_sgl, p_stl, p_sbl, occ_h, own_h])
 
@@ -393,6 +404,7 @@ def csl_timeline(req: CslTimelineRequest):
             "total_changes": len(rows),
             "rows": rows,
             "row_ps_list": row_ps_list,
+            "row_planets_deg": row_planets_deg,
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
