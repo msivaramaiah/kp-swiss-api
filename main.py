@@ -154,25 +154,56 @@ def main(page: ft.Page):
     lon_input = ft.TextField(label="Longitude", value="72.8692", expand=True, dense=True)
     location_search_input = ft.TextField(label="Search City or Paste Google Maps Link / Coords", hint_text="e.g. Vijayawada or 16.5062, 80.6480", expand=True, dense=True)
 
+    # Separate Timeline Inputs (Default equal to Main Inputs)
+    tl_lat_input = ft.TextField(label="Timeline Lat", value="19.0549", expand=True, dense=True)
+    tl_lon_input = ft.TextField(label="Timeline Lon", value="72.8692", expand=True, dense=True)
+    tl_edited = {"flag": False}
+
+    def sync_to_timeline(force=False):
+        if force or not tl_edited["flag"]:
+            tl_lat_input.value = lat_input.value
+            tl_lon_input.value = lon_input.value
+            tl_date_state["date"] = selected_date_state["date"]
+            tl_date_btn.text = f"TL Date: {tl_date_state['date']}"
+            tl_hour_dropdown.value = hour_dropdown.value
+            tl_min_dropdown.value = min_dropdown.value
+            tl_sec_dropdown.value = sec_dropdown.value
+            if force:
+                tl_edited["flag"] = False
+
+    def mark_tl_edited(e=None):
+        tl_edited["flag"] = True
+
+    tl_lat_input.on_change = mark_tl_edited
+    tl_lon_input.on_change = mark_tl_edited
+
     def on_city_change(e):
         dismiss_keyboard()
         if city_dropdown.value in CITIES and city_dropdown.value != "Custom / Searched":
             lat_input.value, lon_input.value = CITIES[city_dropdown.value]
+            sync_to_timeline()
             page.update()
 
-    lat_input.on_change = lambda e: (setattr(city_dropdown, "value", "Custom / Searched"), page.update())
-    lon_input.on_change = lambda e: (setattr(city_dropdown, "value", "Custom / Searched"), page.update())
+    def on_main_latlon_change(e):
+        city_dropdown.value = "Custom / Searched"
+        sync_to_timeline()
+        page.update()
+
+    lat_input.on_change = on_main_latlon_change
+    lon_input.on_change = on_main_latlon_change
 
     def search_or_parse_location(e):
         dismiss_keyboard()
         query = location_search_input.value.strip()
         if not query:
             return
+
         coord_match = re.search(r'(@|q=|ll=|place/[^/]+/@)?(-?\d{1,2}\.\d+)[,\s]+(-?\d{1,3}\.\d+)', query)
         if coord_match:
             lat_input.value = str(round(float(coord_match.group(2)), 6))
             lon_input.value = str(round(float(coord_match.group(3)), 6))
             city_dropdown.value = "Custom / Searched"
+            sync_to_timeline()
             status_text.value = f"Extracted: {lat_input.value}, {lon_input.value}"
             page.update()
             return
@@ -186,6 +217,7 @@ def main(page: ft.Page):
                     lat_input.value = str(round(float(m.group(2)), 6))
                     lon_input.value = str(round(float(m.group(3)), 6))
                     city_dropdown.value = "Custom / Searched"
+                    sync_to_timeline()
                     status_text.value = f"Maps Pin: {lat_input.value}, {lon_input.value}"
                     page.update()
                     return
@@ -202,31 +234,58 @@ def main(page: ft.Page):
                 lat_input.value = str(round(float(results[0]["lat"]), 4))
                 lon_input.value = str(round(float(results[0]["lon"]), 4))
                 city_dropdown.value = "Custom / Searched"
+                sync_to_timeline()
                 status_text.value = f"Found: {results[0].get('display_name', query).split(',')[0]} ({lat_input.value}, {lon_input.value})"
             else:
                 status_text.value = f"Location '{query}' not found."
         except Exception as ex:
             status_text.value = f"Search Error: {str(ex)}"
         page.update()
+
     search_loc_btn = ft.IconButton(icon=ft.Icons.SEARCH, bgcolor=ft.Colors.INDIGO_700, icon_color=ft.Colors.WHITE, on_click=search_or_parse_location)
     city_dropdown = ft.Dropdown(label="Quick Preset Cities", value="Mumbai (NSE)", options=[ft.dropdown.Option(c) for c in CITIES.keys()], on_change=on_city_change, dense=True)
 
     now_init = datetime.now()
     selected_date_state = {"date": now_init.strftime("%Y-%m-%d")}
+    tl_date_state = {"date": now_init.strftime("%Y-%m-%d")}
+
     date_btn = ft.ElevatedButton(text=f"Date: {selected_date_state['date']}", icon=ft.Icons.CALENDAR_MONTH, on_click=lambda e: open_overlay(date_picker), expand=True)
+    tl_date_btn = ft.ElevatedButton(text=f"TL Date: {tl_date_state['date']}", icon=ft.Icons.CALENDAR_MONTH, on_click=lambda e: open_overlay(tl_date_picker), expand=True)
 
     def on_date_picked(e):
         if date_picker.value:
             selected_date_state["date"] = date_picker.value.strftime("%Y-%m-%d")
             date_btn.text = f"Date: {selected_date_state['date']}"
+            sync_to_timeline()
+            page.update()
+
+    def on_tl_date_picked(e):
+        if tl_date_picker.value:
+            tl_edited["flag"] = True
+            tl_date_state["date"] = tl_date_picker.value.strftime("%Y-%m-%d")
+            tl_date_btn.text = f"TL Date: {tl_date_state['date']}"
             page.update()
 
     date_picker = ft.DatePicker(first_date=datetime(1900, 1, 1), last_date=datetime(2100, 12, 31), value=now_init, on_change=on_date_picked)
-    page.overlay.append(date_picker)
+    tl_date_picker = ft.DatePicker(first_date=datetime(1900, 1, 1), last_date=datetime(2100, 12, 31), value=now_init, on_change=on_tl_date_picked)
+    page.overlay.extend([date_picker, tl_date_picker])
 
-    hour_dropdown = ft.Dropdown(label="Hour", value="09", options=[ft.dropdown.Option(f"{h:02d}") for h in range(24)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
-    min_dropdown = ft.Dropdown(label="Min", value="15", options=[ft.dropdown.Option(f"{m:02d}") for m in range(60)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
-    sec_dropdown = ft.Dropdown(label="Sec", value="00", options=[ft.dropdown.Option(f"{s:02d}") for s in range(60)], on_change=lambda e: dismiss_keyboard(), expand=True, dense=True)
+    def on_main_time_change(e):
+        dismiss_keyboard()
+        sync_to_timeline()
+        page.update()
+
+    def on_tl_time_change(e):
+        dismiss_keyboard()
+        tl_edited["flag"] = True
+
+    hour_dropdown = ft.Dropdown(label="Hour", value="09", options=[ft.dropdown.Option(f"{h:02d}") for h in range(24)], on_change=on_main_time_change, expand=True, dense=True)
+    min_dropdown = ft.Dropdown(label="Min", value="15", options=[ft.dropdown.Option(f"{m:02d}") for m in range(60)], on_change=on_main_time_change, expand=True, dense=True)
+    sec_dropdown = ft.Dropdown(label="Sec", value="00", options=[ft.dropdown.Option(f"{s:02d}") for s in range(60)], on_change=on_main_time_change, expand=True, dense=True)
+
+    tl_hour_dropdown = ft.Dropdown(label="TL Hour", value="09", options=[ft.dropdown.Option(f"{h:02d}") for h in range(24)], on_change=on_tl_time_change, expand=True, dense=True)
+    tl_min_dropdown = ft.Dropdown(label="TL Min", value="15", options=[ft.dropdown.Option(f"{m:02d}") for m in range(60)], on_change=on_tl_time_change, expand=True, dense=True)
+    tl_sec_dropdown = ft.Dropdown(label="TL Sec", value="00", options=[ft.dropdown.Option(f"{s:02d}") for s in range(60)], on_change=on_tl_time_change, expand=True, dense=True)
 
     ayanamsa_dropdown = ft.Dropdown(
         label="Ayanamsa", value="KP_NKPA",
@@ -331,7 +390,6 @@ def main(page: ft.Page):
             weight = ft.FontWeight.BOLD
         else:
             weight = ft.FontWeight.NORMAL
-
         cell_inner = ft.Container(
             content=ft.Text(text, size=12.5, weight=weight, color=txt_color, text_align=ft.TextAlign.CENTER),
             padding=ft.padding.only(bottom=2),
@@ -381,6 +439,7 @@ def main(page: ft.Page):
         apply_4step_highlight()
         render_all()
         page.update()
+
     def render_4step_panel():
         if not state["houses_data"]:
             return
@@ -425,6 +484,7 @@ def main(page: ft.Page):
             is_running = (p["start"] <= now_dt <= p["end"])
             is_sel = (state["dasha_node_key"] == node_key)
             can_expand = (level_idx < 4)
+
             fmt = "%d-%b-%Y" if level_idx <= 1 else ("%d-%b-%y %H:%M" if level_idx == 2 else "%d-%b %H:%M:%S")
             card_bg = (ft.Colors.DEEP_PURPLE_900 if dark else ft.Colors.DEEP_PURPLE_100) if is_sel else (("#332B00" if dark else ft.Colors.YELLOW_100) if is_running else (("#181818" if level_idx == 0 else "#101010") if dark else (ft.Colors.GREY_100 if level_idx == 0 else ft.Colors.WHITE)))
             card_border = (ft.Colors.PURPLE_300 if dark else ft.Colors.DEEP_PURPLE_600) if is_sel else ((ft.Colors.AMBER_600 if dark else ft.Colors.AMBER_400) if is_running else (ft.Colors.GREY_800 if dark else ft.Colors.GREY_300))
@@ -534,10 +594,9 @@ def main(page: ft.Page):
         t_table = build_frozen_table(headers, widths, td["rows"], rb, dark, row_ps_list=td.get("row_ps_list"), use_lazy_list=use_lazy, table_id="timeline")
 
         timeline_container.controls = [
-            ft.Divider(height=15),
             ft.Text(
-                f"6. Lagna CSL Changes (±{td['span_minutes']}m | {td['total_changes']} Transitions)",
-                size=15,
+                f"Lagna CSL Changes (±{td['span_minutes']}m | {td['total_changes']} Transitions)",
+                size=14,
                 weight=ft.FontWeight.BOLD,
                 color=ft.Colors.AMBER_300 if dark else ft.Colors.ORANGE_900,
             ),
@@ -608,6 +667,7 @@ def main(page: ft.Page):
             selected_date_state["date"], date_btn.text = data["date"], f"Date: {data['date']}"
             hh, mm, ss = data["time"].split(":")
             hour_dropdown.value, min_dropdown.value, sec_dropdown.value = hh, mm, ss
+            sync_to_timeline(force=True)
             state["is_horary"], state["horary_num"] = data.get("is_horary", False), data.get("horary_num")
             horary_input.value = str(state["horary_num"]) if state["horary_num"] else ""
             state["ps_planets"] = set(data.get("ps_planets", []))
@@ -700,29 +760,44 @@ def main(page: ft.Page):
             loading_ring.visible = False
             page.update()
 
+    tl_loading_ring = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
+    tl_status_text = ft.Text("", size=11, italic=True, color=ft.Colors.AMBER_400)
+
     def fetch_csl_timeline(span_mins):
         dismiss_keyboard()
         try:
-            loading_ring.visible = True
-            status_text.value = f"Calculating Lagna CSL transitions (±{span_mins} mins)..."
+            tl_loading_ring.visible = True
+            tl_status_text.value = f"Calculating Lagna CSL transitions (±{span_mins} mins)..."
             page.update()
-            payload = json.dumps({"lat": float(lat_input.value.strip()), "lon": float(lon_input.value.strip()), "date": selected_date_state["date"], "time": f"{hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value}", "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "span_minutes": span_mins}).encode("utf-8")
+            tl_time_str = f"{tl_hour_dropdown.value}:{tl_min_dropdown.value}:{tl_sec_dropdown.value}"
+            payload = json.dumps({
+                "lat": float(tl_lat_input.value.strip()),
+                "lon": float(tl_lon_input.value.strip()),
+                "date": tl_date_state["date"],
+                "time": tl_time_str,
+                "ayanamsa_type": ayanamsa_dropdown.value,
+                "node_type": node_dropdown.value,
+                "use_geocentric": geocentric_switch.value,
+                "span_minutes": span_mins
+            }).encode("utf-8")
             req = urllib.request.Request(TIMELINE_API_URL, data=payload, headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(req, timeout=60) as resp:
                 state["timeline_data"] = json.loads(resp.read().decode("utf-8"))
-            status_text.value = f"Lagna CSL Table Ready: {state['timeline_data']['total_changes']} transitions (±{span_mins}m)"
+            tl_status_text.value = f"Ready: {state['timeline_data']['total_changes']} transitions around {tl_date_state['date']} {tl_time_str}"
             render_timeline()
         except Exception as ex:
-            status_text.value = f"Timeline Error: {str(ex)}"
+            tl_status_text.value = f"Timeline Error: {str(ex)}"
         finally:
-            loading_ring.visible = False
+            tl_loading_ring.visible = False
             page.update()
 
     go_btn = ft.ElevatedButton(text="Go to Houses & Planets", icon=ft.Icons.CLOUD_SYNC, bgcolor=ft.Colors.INDIGO_700, color=ft.Colors.WHITE, on_click=calculate_chart, expand=True, height=42)
     save_btn = ft.ElevatedButton(text="Save", icon=ft.Icons.SAVE, bgcolor=ft.Colors.TEAL_700, color=ft.Colors.WHITE, on_click=open_save_dialog, height=38)
     load_btn = ft.ElevatedButton(text="Saved", icon=ft.Icons.FOLDER_OPEN, bgcolor=ft.Colors.BLUE_GREY_700, color=ft.Colors.WHITE, on_click=open_saved_list, height=38)
+
     csl_30m_btn = ft.ElevatedButton(text="Lagna CSL (±30m)", icon=ft.Icons.TIMELINE, bgcolor=ft.Colors.DEEP_ORANGE_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(30), height=38)
     csl_12h_btn = ft.ElevatedButton(text="Lagna CSL (±12h)", icon=ft.Icons.SCHEDULE, bgcolor=ft.Colors.BROWN_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(720), height=38)
+    sync_tl_btn = ft.IconButton(icon=ft.Icons.SYNC, tooltip="Copy Main Lat/Lon/Date/Time", on_click=lambda e: (dismiss_keyboard(), sync_to_timeline(force=True), setattr(tl_status_text, "value", "Synced with Main Inputs"), page.update()))
 
     apply_theme_colors()
     
@@ -738,6 +813,22 @@ def main(page: ft.Page):
         ]),
     )
 
+    separate_timeline_section = ft.Container(
+        content=ft.Column([
+            ft.Divider(height=15),
+            ft.Row([
+                ft.Text("6. Lagna CSL Timeline (±30m / ±12h)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.DEEP_ORANGE_400),
+                sync_tl_btn,
+            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            ft.Row([tl_lat_input, tl_lon_input], spacing=8),
+            ft.Row([tl_date_btn], spacing=8),
+            ft.Row([tl_hour_dropdown, tl_min_dropdown, tl_sec_dropdown], spacing=6),
+            ft.Row([csl_30m_btn, csl_12h_btn, tl_loading_ring], spacing=6, wrap=True),
+            tl_status_text,
+            timeline_container,
+        ], spacing=6),
+    )
+
     main_scroll_view = ft.Column([
         dummy_focus, app_title,
         ft.Container(content=theme_selector, alignment=ft.alignment.center, padding=ft.padding.only(bottom=4)),
@@ -749,17 +840,13 @@ def main(page: ft.Page):
         ft.Row([ayanamsa_dropdown, node_dropdown], spacing=8),
         ft.Row([horary_input, clear_horary_btn, geocentric_switch], spacing=6),
         ft.Row([go_btn, loading_ring], alignment=ft.MainAxisAlignment.CENTER, spacing=8),
-        ft.Row([save_btn, load_btn, csl_30m_btn, csl_12h_btn], spacing=6, wrap=True),
+        ft.Row([save_btn, load_btn], spacing=6),
         horary_banner, status_text, selected_info, ft.Divider(),
         zoomable_tables,
-        four_step_container, vimshottari_container, timeline_container,
+        four_step_container, vimshottari_container,
+        separate_timeline_section,
     ], scroll=ft.ScrollMode.AUTO, expand=True)
 
     page.add(ft.SafeArea(content=main_scroll_view, expand=True))
 
 ft.app(target=main)
-
-
-
-
-
