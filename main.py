@@ -95,7 +95,7 @@ def main(page: ft.Page):
             else:
                 ctrl.open = True
             page.update()
-
+            
     def close_overlay(ctrl):
         try:
             page.close(ctrl)
@@ -115,6 +115,57 @@ def main(page: ft.Page):
     selected_info = ft.Text("Underlined Bold = Positional Status (PS) | Tap any cell to highlight.", size=12, italic=True)
     loading_ring = ft.ProgressRing(width=20, height=20, stroke_width=2, visible=False)
     dummy_focus = ft.TextField(width=1, height=1, opacity=0, read_only=True)
+
+    # Floating Drop-Down Animation Toast when a planet is tapped
+    anim_toast_text = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE)
+    anim_toast = ft.Container(
+        content=ft.Row([
+            ft.Icon(ft.Icons.ARROW_DOWNWARD_ROUNDED, color=ft.Colors.AMBER_300, size=18),
+            anim_toast_text,
+        ], spacing=6, tight=True),
+        bgcolor=ft.Colors.INDIGO_800,
+        padding=ft.padding.symmetric(horizontal=14, vertical=8),
+        border_radius=20,
+        border=ft.border.all(1.5, ft.Colors.AMBER_400),
+        shadow=ft.BoxShadow(blur_radius=10, color=ft.Colors.BLACK54),
+        top=10,
+        left=0,
+        right=0,
+        alignment=ft.alignment.center,
+        opacity=0.0,
+        offset=ft.Offset(0, -0.5),
+        animate_opacity=ft.Animation(300, ft.AnimationCurve.EASE_OUT),
+        animate_offset=ft.Animation(350, ft.AnimationCurve.BOUNCE_OUT),
+        visible=False,
+    )
+
+    import threading
+    toast_timer = {"t": None}
+
+    def trigger_drop_animation(label_msg):
+        if toast_timer["t"]:
+            toast_timer["t"].cancel()
+        anim_toast_text.value = f"{label_msg} ↓ Log"
+        anim_toast.visible = True
+        anim_toast.opacity = 1.0
+        anim_toast.offset = ft.Offset(0, 0.2)
+        page.update()
+
+        def hide_toast():
+            try:
+                anim_toast.opacity = 0.0
+                anim_toast.offset = ft.Offset(0, 1.2)
+                page.update()
+                import time
+                time.sleep(0.12)
+                anim_toast.visible = False
+                page.update()
+            except Exception:
+                pass
+
+        t = threading.Timer(0.25, hide_toast)
+        toast_timer["t"] = t
+        t.start()
 
     def dismiss_keyboard(e=None):
         try:
@@ -197,7 +248,6 @@ def main(page: ft.Page):
         query = location_search_input.value.strip()
         if not query:
             return
-
         coord_match = re.search(r'(@|q=|ll=|place/[^/]+/@)?(-?\d{1,2}\.\d+)[,\s]+(-?\d{1,3}\.\d+)', query)
         if coord_match:
             lat_input.value = str(round(float(coord_match.group(2)), 6))
@@ -241,6 +291,7 @@ def main(page: ft.Page):
         except Exception as ex:
             status_text.value = f"Search Error: {str(ex)}"
         page.update()
+
 
     search_loc_btn = ft.IconButton(icon=ft.Icons.SEARCH, bgcolor=ft.Colors.INDIGO_700, icon_color=ft.Colors.WHITE, on_click=search_or_parse_location)
     city_dropdown = ft.Dropdown(label="Quick Preset Cities", value="Mumbai (NSE)", options=[ft.dropdown.Option(c) for c in CITIES.keys()], on_change=on_city_change, dense=True)
@@ -310,7 +361,7 @@ def main(page: ft.Page):
         "planets_deg": {}, "planets_lords": {}, "cusps_lords": [],
         "mahadashas": [], "expanded_nodes": set(), "chart_dt": datetime.now(),
         "is_horary": False, "horary_num": None, "moon_deg": 0.0, "ayanamsa": 0.0,
-        "timeline_data": None,
+        "timeline_data": None, "tap_log": [],
     }
     scroll_rows_cache = {}
 
@@ -320,9 +371,95 @@ def main(page: ft.Page):
     four_step_container = ft.Column()
     vimshottari_container = ft.Column()
     timeline_container = ft.Column()
+    tap_log_list_col = ft.Column(spacing=4)
+
+    PLANET_SET = {"Su", "Mo", "Ma", "Me", "Ju", "Ve", "Sa", "Ra", "Ke"}
 
     def normalize_token(text):
         return text.replace(" (R)", "").strip()
+
+
+    def get_planet_first_section_info(p_code):
+        if not state["planets_data"]:
+            return None
+        for row in state["planets_data"]:
+            clean_name = normalize_token(row[0])
+            if clean_name == p_code:
+                # row: [display_name, h_loc, dms, sign, ps_val, own_u, own_t, sgl, stl, sbl, ssl, sssl]
+                return {
+                    "planet": row[0],
+                    "occ": row[1],
+                    "ps": "Yes" if row[4] == "True" else "No",
+                    "own_u": row[5],
+                    "own_t": row[6],
+                }
+        return None
+
+    def append_planets_to_log(source_label, primary_list, related_dict=None):
+        if not state["planets_data"]:
+            return
+        added_names = []
+        entries = []
+        for p in primary_list:
+            if p in PLANET_SET:
+                info = get_planet_first_section_info(p)
+                if info:
+                    entries.append({"tag": source_label, "is_related": False, **info})
+                    added_names.append(p)
+        if related_dict:
+            for p, rel_desc in related_dict.items():
+                if p in PLANET_SET:
+                    info = get_planet_first_section_info(p)
+                    if info:
+                        entries.append({"tag": rel_desc, "is_related": True, **info})
+                        added_names.append(p)
+        if entries:
+            state["tap_log"].extend(entries)
+            render_tap_log()
+            trigger_drop_animation(", ".join(added_names))
+
+    def render_tap_log():
+        dark = is_dark_active()
+        tap_log_list_col.controls = []
+        if not state["tap_log"]:
+            tap_log_list_col.controls.append(
+                ft.Text(
+                    "Tap any planet, 4-Step button, or Dasha period to log its Occupied, Owned (U/T) & PS here.",
+                    size=11.5,
+                    italic=True,
+                    color=ft.Colors.BLUE_GREY_300 if dark else ft.Colors.BLUE_GREY_600,
+                )
+            )
+            return
+
+        for idx, item in enumerate(state["tap_log"], start=1):
+            is_rel = item["is_related"]
+            prefix = f"   ↳ [{item['tag']}]" if is_rel else f"{idx}. [{item['tag']}]"
+            ps_badge_color = (ft.Colors.GREEN_700 if dark else ft.Colors.GREEN_600) if item["ps"] == "Yes" else (ft.Colors.GREY_800 if dark else ft.Colors.GREY_500)
+            row_bg = ("#161B22" if not is_rel else "#10141A") if dark else (ft.Colors.INDIGO_50 if not is_rel else ft.Colors.GREY_100)
+            border_col = (ft.Colors.INDIGO_700 if not is_rel else ft.Colors.BLUE_GREY_800) if dark else (ft.Colors.INDIGO_200 if not is_rel else ft.Colors.GREY_300)
+
+            tap_log_list_col.controls.append(
+                ft.Container(
+                    content=ft.Row([
+                        ft.Text(prefix, size=11.5, weight=ft.FontWeight.W_600, color=ft.Colors.CYAN_200 if dark else ft.Colors.INDIGO_900),
+                        ft.Text(item["planet"], size=12.5, weight=ft.FontWeight.BOLD, color=ft.Colors.AMBER_300 if dark else ft.Colors.DEEP_ORANGE_800),
+                        ft.Text(f"Occ: {item['occ']}", size=12, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE if dark else ft.Colors.BLACK),
+                        ft.Text(f"Own(U): {item['own_u']} | Own(T): {item['own_t']}", size=11.5, color=ft.Colors.WHITE70 if dark else ft.Colors.BLACK87),
+                        ft.Container(
+                            content=ft.Text(f"PS: {item['ps']}", size=10.5, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                            bgcolor=ps_badge_color,
+                            padding=ft.padding.symmetric(horizontal=6, vertical=2),
+                            border_radius=4,
+                        ),
+                    ], spacing=8, wrap=True, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                    bgcolor=row_bg,
+                    border=ft.border.all(1, border_col),
+                    border_radius=6,
+                    padding=ft.padding.symmetric(horizontal=8, vertical=5),
+                    margin=ft.margin.only(left=12 if is_rel else 0),
+                )
+            )
 
     def clear_all_highlights():
         state["highlight"] = None
@@ -345,6 +482,9 @@ def main(page: ft.Page):
         else:
             state["highlight"] = token
             selected_info.value = f"Highlighted: {token} (Tap again to clear)"
+            tapped_planets = [t.strip() for t in token.split(",") if t.strip() in PLANET_SET]
+            if tapped_planets:
+                append_planets_to_log("Tap", tapped_planets)
         render_all()
         page.update()
 
@@ -390,6 +530,7 @@ def main(page: ft.Page):
             weight = ft.FontWeight.BOLD
         else:
             weight = ft.FontWeight.NORMAL
+
         cell_inner = ft.Container(
             content=ft.Text(text, size=12.5, weight=weight, color=txt_color, text_align=ft.TextAlign.CENTER),
             padding=ft.padding.only(bottom=2),
@@ -421,6 +562,8 @@ def main(page: ft.Page):
         state["step_primary"], state["step_aspects"] = target, aspects
         asp_str = ", ".join([f"{p} ({a})" for p, a in aspects.items()]) if aspects else "None"
         selected_info.value = f"{desc} [Green] | Aspects: {asp_str}"
+        rel_map = {p: f"Aspect: {a}" for p, a in aspects.items()}
+        append_planets_to_log(f"H{h_num} Step {step}", [target], rel_map)
 
     def on_step_click(sn):
         dismiss_keyboard()
@@ -463,6 +606,11 @@ def main(page: ft.Page):
         clear_all_highlights()
         state["dasha_planets"], state["dasha_node_key"] = set(lords_chain), node_key
         selected_info.value = f"Dasha Highlighted: {'-'.join(lords_chain)} [Purple]"
+
+        primary_lord = lords_chain[0]
+        related_lords = {p: f"Sub: {p}" for p in lords_chain[1:]}
+        append_planets_to_log(f"Dasha {'-'.join(lords_chain)}", [primary_lord], related_lords)
+
         if can_expand:
             if node_key in state["expanded_nodes"]:
                 for k in [k for k in state["expanded_nodes"] if k == node_key or k.startswith(node_key + ">")]:
@@ -610,11 +758,13 @@ def main(page: ft.Page):
             t_table,
         ]
 
+
     def render_all():
         render_tables()
         render_4step_panel()
         render_vimshottari()
         render_timeline()
+        render_tap_log()
 
     save_name_input = ft.TextField(label="Chart Name", hint_text="e.g. Ramesh Birth / Horary 108")
 
@@ -675,7 +825,7 @@ def main(page: ft.Page):
             state["planets_deg"], state["planets_lords"], state["cusps_lords"] = data["planets_deg"], data["planets_lords"], data["cusps_lords"]
             state["moon_deg"], state["ayanamsa"], state["chart_dt"] = data["moon_deg"], data["ayanamsa"], dt_ist
             state["mahadashas"] = get_mahadashas(data["moon_deg"], dt_ist)
-            state["expanded_nodes"], state["timeline_data"] = set(), None
+            state["expanded_nodes"], state["timeline_data"], state["tap_log"] = set(), None, []
             clear_all_highlights()
             scroll_rows_cache.clear()
             horary_banner.content.value = f"KP HORARY MODE — Number #{state['horary_num']}"
@@ -692,6 +842,7 @@ def main(page: ft.Page):
         if os.path.exists(fpath):
             os.remove(fpath)
         open_saved_list(None)
+
 
     def open_saved_list(e):
         dismiss_keyboard()
@@ -742,7 +893,7 @@ def main(page: ft.Page):
             state["planets_deg"], state["planets_lords"], state["cusps_lords"] = data["planets_deg"], data["planets_lords"], data["cusps_lords"]
             state["moon_deg"], state["ayanamsa"], state["chart_dt"] = data["moon_deg"], data["ayanamsa"], dt_ist
             state["mahadashas"] = get_mahadashas(data["moon_deg"], dt_ist)
-            state["expanded_nodes"] = set()
+            state["expanded_nodes"], state["tap_log"] = set(), []
             clear_all_highlights()
             scroll_rows_cache.clear()
 
@@ -799,8 +950,17 @@ def main(page: ft.Page):
     csl_12h_btn = ft.ElevatedButton(text="Lagna CSL (±12h)", icon=ft.Icons.SCHEDULE, bgcolor=ft.Colors.BROWN_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(720), height=38)
     sync_tl_btn = ft.IconButton(icon=ft.Icons.SYNC, tooltip="Copy Main Lat/Lon/Date/Time", on_click=lambda e: (dismiss_keyboard(), sync_to_timeline(force=True), setattr(tl_status_text, "value", "Synced with Main Inputs"), page.update()))
 
+    def clear_tap_log(e):
+        dismiss_keyboard()
+        state["tap_log"] = []
+        render_tap_log()
+        page.update()
+
+    clear_log_btn = ft.TextButton("Clear Log", icon=ft.Icons.DELETE_SWEEP, on_click=clear_tap_log)
+
     apply_theme_colors()
-    
+    render_tap_log()
+
     zoomable_tables = ft.InteractiveViewer(
         min_scale=0.8,
         max_scale=3.0,
@@ -829,6 +989,17 @@ def main(page: ft.Page):
         ], spacing=6),
     )
 
+    bottom_tap_log_section = ft.Container(
+        content=ft.Column([
+            ft.Divider(height=15),
+            ft.Row([
+                ft.Text("7. Selected Planets Significators Log (First Section)", size=14, weight=ft.FontWeight.BOLD, color=ft.Colors.CYAN_400),
+                clear_log_btn,
+            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            tap_log_list_col,
+        ], spacing=6),
+    )
+
     main_scroll_view = ft.Column([
         dummy_focus, app_title,
         ft.Container(content=theme_selector, alignment=ft.alignment.center, padding=ft.padding.only(bottom=4)),
@@ -845,8 +1016,14 @@ def main(page: ft.Page):
         zoomable_tables,
         four_step_container, vimshottari_container,
         separate_timeline_section,
+        bottom_tap_log_section,
     ], scroll=ft.ScrollMode.AUTO, expand=True)
 
-    page.add(ft.SafeArea(content=main_scroll_view, expand=True))
+    root_stack = ft.Stack([
+        ft.SafeArea(content=main_scroll_view, expand=True),
+        anim_toast,
+    ], expand=True)
+
+    page.add(root_stack)
 
 ft.app(target=main)
