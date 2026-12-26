@@ -538,7 +538,7 @@ def main(page: ft.Page):
         }
         return mapping.get(aspect_name, ft.Colors.BLUE_800), ft.Colors.WHITE
 
-    def make_cell(text, is_header=False, width=None, custom_ps_set=None, tl_row_idx=None):
+    def make_cell(text, is_header=False, width=None, custom_ps_set=None, tl_row_idx=None, cell_height=38):
         dark = is_dark_active()
         token = normalize_token(text)
         tokens_in_cell = [t.strip() for t in token.split(",")]
@@ -571,8 +571,11 @@ def main(page: ft.Page):
         else:
             weight = ft.FontWeight.NORMAL
 
+        # If text is long like "H11, H12 (Conj)", use slightly smaller font so it stays clean inside fixed height
+        f_size = 10.5 if len(text) > 10 else 12.5
+
         cell_inner = ft.Container(
-            content=ft.Text(text, size=12.5, weight=weight, color=txt_color, text_align=ft.TextAlign.CENTER),
+            content=ft.Text(text, size=f_size, weight=weight, color=txt_color, text_align=ft.TextAlign.CENTER, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
             padding=ft.padding.only(bottom=2),
             border=ft.border.only(bottom=ft.BorderSide(2.2, txt_color if is_ps_planet else ft.Colors.TRANSPARENT)),
         )
@@ -581,9 +584,10 @@ def main(page: ft.Page):
             content=cell_inner,
             alignment=ft.alignment.center,
             bgcolor=bg_color,
-            padding=ft.padding.symmetric(horizontal=3, vertical=5),
+            padding=ft.padding.symmetric(horizontal=3, vertical=2),
             border_radius=4,
             width=width,
+            height=cell_height,
             on_click=(lambda e, w=text, r_i=tl_row_idx: on_word_tap(w, tl_row_idx=r_i)) if not is_header else None,
         )
 
@@ -697,24 +701,28 @@ def main(page: ft.Page):
         vimshottari_container.controls = [ft.Divider(height=15), ft.Text("5. Vimshottari Dasha (Tap Period to Highlight)", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.PURPLE_200 if dark else ft.Colors.DEEP_PURPLE_800), ft.Column(build_dasha_level_ui(state["mahadashas"], 0, "", []), spacing=2)]
 
     def build_frozen_table(headers, widths, data_rows, row_border_color, dark, row_ps_list=None, use_lazy_list=False, table_id="default", pass_row_idx=False):
-        frozen_col = [make_cell(headers[0], True, widths[0])]
-        header_row = ft.Row([make_cell(h, True, w) for h, w in zip(headers[1:], widths[1:])], spacing=2)
+        r_height = 40 if table_id in ("planets", "timeline") else 36
+        hdr_height = 36
+
+        frozen_col = [make_cell(headers[0], True, widths[0], cell_height=hdr_height)]
+        header_row = ft.Row([make_cell(h, True, w, cell_height=hdr_height) for h, w in zip(headers[1:], widths[1:])], spacing=2)
 
         if use_lazy_list:
             list_items = []
             for idx, row in enumerate(data_rows):
                 ps_set = set(row_ps_list[idx]) if row_ps_list else None
                 r_idx_arg = idx if pass_row_idx else None
-                row_widgets = [make_cell(row[0], False, widths[0], ps_set, r_idx_arg)] + [
-                    make_cell(val, False, w, ps_set, r_idx_arg) for val, w in zip(row[1:], widths[1:])
+                row_widgets = [make_cell(row[0], False, widths[0], ps_set, r_idx_arg, cell_height=r_height)] + [
+                    make_cell(val, False, w, ps_set, r_idx_arg, cell_height=r_height) for val, w in zip(row[1:], widths[1:])
                 ]
                 list_items.append(
                     ft.Container(
                         content=ft.Row(row_widgets, spacing=2),
                         border=ft.border.only(bottom=ft.BorderSide(1, row_border_color)),
+                        height=r_height + 2,
                     )
                 )
-            full_header = ft.Row([make_cell(h, True, w) for h, w in zip(headers, widths)], spacing=2)
+            full_header = ft.Row([make_cell(h, True, w, cell_height=hdr_height) for h, w in zip(headers, widths)], spacing=2)
             if table_id in scroll_rows_cache:
                 cached_lv = scroll_rows_cache[table_id]["lv"]
                 cached_hdr = scroll_rows_cache[table_id]["hdr"]
@@ -726,12 +734,26 @@ def main(page: ft.Page):
             scroll_rows_cache[table_id] = {"root": root_row, "lv": lv, "hdr": full_header}
             return root_row
 
-        scroll_rows = [header_row]
+        scroll_rows = [ft.Container(content=header_row, height=hdr_height + 2)]
+        frozen_col[0] = ft.Container(content=frozen_col[0], height=hdr_height + 2)
+
         for idx, row in enumerate(data_rows):
             ps_set = set(row_ps_list[idx]) if row_ps_list else None
             r_idx_arg = idx if pass_row_idx else None
-            frozen_col.append(ft.Container(content=make_cell(row[0], False, widths[0], ps_set, r_idx_arg), border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))))
-            scroll_rows.append(ft.Container(content=ft.Row([make_cell(val, False, w, ps_set, r_idx_arg) for val, w in zip(row[1:], widths[1:])], spacing=2), border=ft.border.only(bottom=ft.BorderSide(1, row_border_color))))
+            frozen_col.append(
+                ft.Container(
+                    content=make_cell(row[0], False, widths[0], ps_set, r_idx_arg, cell_height=r_height),
+                    border=ft.border.only(bottom=ft.BorderSide(1, row_border_color)),
+                    height=r_height + 2,
+                )
+            )
+            scroll_rows.append(
+                ft.Container(
+                    content=ft.Row([make_cell(val, False, w, ps_set, r_idx_arg, cell_height=r_height) for val, w in zip(row[1:], widths[1:])], spacing=2),
+                    border=ft.border.only(bottom=ft.BorderSide(1, row_border_color)),
+                    height=r_height + 2,
+                )
+            )
 
         if table_id in scroll_rows_cache and "frozen_col" in scroll_rows_cache[table_id]:
             c_obj = scroll_rows_cache[table_id]
@@ -751,6 +773,7 @@ def main(page: ft.Page):
         )
         scroll_rows_cache[table_id] = {"root": root_row, "frozen_col": f_col_ctrl, "scroll_col": s_col_ctrl}
         return root_row
+
 
 
     def render_tables():
