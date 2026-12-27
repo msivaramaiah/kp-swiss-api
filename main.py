@@ -452,9 +452,19 @@ def main(page: ft.Page):
             )
             return
 
-        for idx, item in enumerate(state["tap_log"], start=1):
+        main_idx = 0
+        sub_idx = 0
+
+        for item in state["tap_log"]:
             is_rel = item["is_related"]
-            prefix = f"   ↳ [{item['tag']}]" if is_rel else f"{idx}. [{item['tag']}]"
+            if not is_rel:
+                main_idx += 1
+                sub_idx = 0
+                prefix = f"{main_idx}. [{item['tag']}]"
+            else:
+                sub_idx += 1
+                prefix = f"{main_idx}.{sub_idx} ↳ [{item['tag']}]"
+
             ps_badge_color = (ft.Colors.GREEN_700 if dark else ft.Colors.GREEN_600) if item["ps"] == "Yes" else (ft.Colors.GREY_800 if dark else ft.Colors.GREY_500)
             row_bg = ("#161B22" if not is_rel else "#10141A") if dark else (ft.Colors.INDIGO_50 if not is_rel else ft.Colors.GREY_100)
             border_col = (ft.Colors.INDIGO_700 if not is_rel else ft.Colors.BLUE_GREY_800) if dark else (ft.Colors.INDIGO_200 if not is_rel else ft.Colors.GREY_300)
@@ -479,9 +489,10 @@ def main(page: ft.Page):
                     border=ft.border.all(1, border_col),
                     border_radius=6,
                     padding=ft.padding.symmetric(horizontal=8, vertical=5),
-                    margin=ft.margin.only(left=12 if is_rel else 0),
+                    margin=ft.margin.only(left=16 if is_rel else 0),
                 )
             )
+
 
 
     def clear_all_highlights():
