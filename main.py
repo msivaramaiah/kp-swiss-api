@@ -113,7 +113,7 @@ def main(page: ft.Page):
         return page.platform_brightness == ft.Brightness.DARK
 
     app_title = ft.Text("KP Astrology Pro (Swiss Ephemeris)", size=17, weight=ft.FontWeight.BOLD)
-    status_text = ft.Text("Ready (RVA NKPA, Horary 1-249 & Offline Save)", size=12, weight=ft.FontWeight.W_500)
+    status_text = ft.Text("Ready (NKPA, Horary 1-249 & Offline Save)", size=12, weight=ft.FontWeight.W_500)
     selected_info = ft.Text("Underlined Bold = Positional Status (PS) | Tap any cell to highlight.", size=12, italic=True)
     loading_ring = ft.ProgressRing(width=20, height=20, stroke_width=2, visible=False)
     dummy_focus = ft.TextField(width=1, height=1, opacity=0, read_only=True)
@@ -343,7 +343,7 @@ def main(page: ft.Page):
 
     ayanamsa_dropdown = ft.Dropdown(
         label="Ayanamsa", value="KP_NKPA",
-        options=[ft.dropdown.Option("KP_NKPA", "KP New (NKPA - RVA)"), ft.dropdown.Option("KP_NEW", "KP New (VP291)"), ft.dropdown.Option("KP_OLD", "KP Old (Original)")],
+        options=[ft.dropdown.Option("KP_NKPA", "KP New (NKPA"), ft.dropdown.Option("KP_NEW", "KP New (VP291)"), ft.dropdown.Option("KP_OLD", "KP Old (Original)")],
         on_change=lambda e: dismiss_keyboard(), expand=True, dense=True,
     )
     node_dropdown = ft.Dropdown(
