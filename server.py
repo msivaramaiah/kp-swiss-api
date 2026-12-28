@@ -200,7 +200,7 @@ def get_cusps_at_dt(dt_ist, calc_lat, lon, ayanamsa_type):
 
 @app.get("/")
 def health_check():
-    return {"status": "online", "engine": "Swiss Ephemeris KP Pro v5"}
+    return {"status": "online", "engine": "Swiss Ephemeris KP Pro v6"}
 
 @app.post("/calculate")
 def calculate_kp(req: ChartRequest):
@@ -275,8 +275,9 @@ def calculate_kp(req: ChartRequest):
             own_u = [h for h in owned if h not in occupied_houses]
             own_t = [h for h in owned if h in occupied_houses]
             display_name = f"{p_name} (R)" if (is_retro and p_name not in ["Ra", "Ke"]) else p_name
+            # Column order: Planet, Occ, Sign, Position, PS, Own(U), Own(T), SGL, STL, SBL, SSL, SSSL
             planets_list.append([
-                display_name, h_loc, format_dms_only(p_deg), s_name,
+                display_name, h_loc, s_name, format_dms_only(p_deg),
                 ps_val, ", ".join(own_u) if own_u else "-", ", ".join(own_t) if own_t else "-",
                 sgl, stl, sbl, ssl, sssl
             ])
