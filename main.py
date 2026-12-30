@@ -333,10 +333,21 @@ def main(page: ft.Page):
     def normalize_token(text):
         return text.replace(" (R)", "").strip()
 
+    def normalize_planet_rows(rows):
+        fixed = []
+        for r in rows:
+            if len(r) >= 5 and "°" in str(r[2]) and str(r[1]).startswith("H"):
+                fixed.append([r[0], r[3], r[2], r[4], r[1]] + r[5:])
+            elif len(r) >= 5 and "°" in str(r[3]) and str(r[1]).startswith("H"):
+                fixed.append([r[0], r[2], r[3], r[4], r[1]] + r[5:])
+            else:
+                fixed.append(r)
+        return fixed
+
     def get_planet_first_section_info(p_code):
         for row in state["planets_data"]:
             if normalize_token(row[0]) == p_code:
-                return {"planet": row[0], "occ": row[1], "ps": "Yes" if row[4] == "True" else "No", "own_u": row[5], "own_t": row[6]}
+                return {"planet": row[0], "occ": row[4], "ps": "Yes" if row[3] == "True" else "No", "own_u": row[5], "own_t": row[6]}
         return None
 
     def get_timeline_row_planet_info(row_idx, p_code):
@@ -602,8 +613,18 @@ def main(page: ft.Page):
         rb = ft.Colors.GREY_800 if dark else ft.Colors.GREY_300
         rp_table_container.controls = [ft.Text("1. Horary Ruling Planets" if state["is_horary"] else "1. Ruling Planets (RP)", size=14, weight=ft.FontWeight.BOLD, color=ft.Colors.TEAL_200 if dark else ft.Colors.TEAL_800), build_frozen_table(["Factor", "SGL", "STL", "SBL", "SSL"], [95, 38, 38, 38, 38], state["rp_data"], rb, dark, table_id="rp"), ft.Divider(height=8, color=ft.Colors.TRANSPARENT)]
         houses_table_container.controls = [ft.Text("2. Horary Placidus Houses" if state["is_horary"] else "2. Placidus Houses", size=14, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"], [42, 36, 66, 34, 34, 34, 34, 34], state["houses_data"], rb, dark, table_id="houses")]
-        planets_table_container.controls = [ft.Divider(height=10, color=ft.Colors.TRANSPARENT), ft.Text("3. Planets Positions (Underlined Bold = PS)", size=14, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800), build_frozen_table(["Planet", "Occ", "Sign", "Position", "PS", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], [48, 66, 36, 66, 36, 56, 56, 34, 34, 34, 34, 34], state["planets_data"], rb, dark, table_id="planets")]
+        
+        planets_table_container.controls = [
+            ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
+            ft.Text("3. Planets Positions (Underlined Bold = PS)", size=14, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if dark else ft.Colors.INDIGO_800),
+            build_frozen_table(
+                ["Planet", "Sign", "Position", "PS", "Occ", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"],
+                [48, 36, 66, 36, 66, 56, 56, 34, 34, 34, 34, 34],
+                state["planets_data"], rb, dark, table_id="planets"
+            )
+        ]
 
+    
     def render_timeline():
         td = state["timeline_data"]
         if not td:
@@ -624,27 +645,69 @@ def main(page: ft.Page):
     def render_all():
         render_tables(), render_4step_panel(), render_vimshottari(), render_timeline(), render_tap_log()
 
+    def load_saved_file(fpath):
+        try:
+            with gzip.open(fpath, "rt", encoding="utf-8") as f: data = json.load(f)
+            dt_ist = datetime.strptime(f"{data['date']} {data['time']}", "%Y-%m-%d %H:%M:%S")
+            lat_input.value, lon_input.value, selected_date_state["date"], date_btn.text = str(data["lat"]), str(data["lon"]), data["date"], f"Date: {data['date']}"
+            hour_dropdown.value, min_dropdown.value, sec_dropdown.value = data["time"].split(":")
+            sync_to_timeline(force=True)
+            state.update({"is_horary": data.get("is_horary", False), "horary_num": data.get("horary_num"), "ps_planets": set(data.get("ps_planets", [])), "rp_data": data["rp_data"], "houses_data": data["houses_data"], "planets_data": normalize_planet_rows(data["planets_data"]), "planets_deg": data["planets_deg"], "planets_lords": data["planets_lords"], "cusps_lords": data["cusps_lords"], "moon_deg": data["moon_deg"], "ayanamsa": data["ayanamsa"], "chart_dt": dt_ist, "mahadashas": get_mahadashas(data["moon_deg"], dt_ist), "expanded_nodes": set(), "timeline_data": None, "tap_log": []})
+            clear_all_highlights(), scroll_rows_cache.clear(), close_overlay(saved_dialog), render_all()
+            status_text.value = f"Loaded: {data.get('title')}"
+            page.update()
+        except Exception as ex:
+            status_text.value = f"Load Error: {str(ex)}"; page.update()
+
+    def open_saved_list(e):
+        dismiss_keyboard()
+        files = sorted([f for f in os.listdir(get_save_dir()) if f.endswith(".kpz")], reverse=True)
+        saved_list_col.controls = [ft.Row([ft.TextButton(text=fn[:-4], on_click=lambda e, p=os.path.join(get_save_dir(), fn): load_saved_file(p), expand=True), ft.IconButton(icon=ft.Icons.DELETE, icon_color=ft.Colors.RED_400, on_click=lambda e, p=os.path.join(get_save_dir(), fn): (os.remove(p), open_saved_list(None)))]) for fn in files] or [ft.Text("No saved charts yet.")]
+        open_overlay(saved_dialog)
+
+    def calculate_chart(e):
+        dismiss_keyboard()
+        try:
+            horary_val = int(horary_input.value.strip()) if horary_input.value.strip().isdigit() else None
+            loading_ring.visible, status_text.value = True, "Calculating..."
+            page.update()
+            time_str = f"{hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value}"
+            dt_ist = datetime.strptime(f"{selected_date_state['date']} {time_str}", "%Y-%m-%d %H:%M:%S")
+            req = urllib.request.Request(API_URL, data=json.dumps({"lat": float(lat_input.value), "lon": float(lon_input.value), "date": selected_date_state["date"], "time": time_str, "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "horary_num": horary_val}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=60) as resp: data = json.loads(resp.read().decode("utf-8"))
+            state.update({"is_horary": data.get("is_horary", False), "horary_num": horary_val, "ps_planets": set(data.get("ps_planets", [])), "rp_data": data["rp_data"], "houses_data": data["houses_data"], "planets_data": normalize_planet_rows(data["planets_data"]), "planets_deg": data["planets_deg"], "planets_lords": data["planets_lords"], "cusps_lords": data["cusps_lords"], "moon_deg": data["moon_deg"], "ayanamsa": data["ayanamsa"], "chart_dt": dt_ist, "mahadashas": get_mahadashas(data["moon_deg"], dt_ist), "expanded_nodes": set(), "tap_log": []})
+            clear_all_highlights(), scroll_rows_cache.clear()
+            status_text.value = f"Ready | Ayanamsa: {round(data['ayanamsa'], 4)}°"
+            render_all()
+        except Exception as ex:
+            status_text.value = f"Error: {str(ex)}"
+        finally:
+            loading_ring.visible = False; page.update()
+
     def copy_ai_analysis_prompt(e):
         dismiss_keyboard()
         if not state["houses_data"] or not state["planets_data"]:
             status_text.value = "Generate a chart first to copy AI prompt!"
             page.update()
             return
-        lines = [f"Act as an expert KP Financial Astrologer (Sunil Gondhalekar 4-Step Theory & Western Aspects) for Nifty intraday. Date: {selected_date_state['date']} {hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value} IST", "\n=== 1. CUSPS ==="]
+        lines = [f"Act as an expert KP Financial Astrologer (Sunil Gondhalekar 4-Step Theory & Western Aspects) for Nifty intraday. Date: {selected_date_state['date']} {hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value} IST", "\n=== 1. RULING PLANETS (RP) ==="]
+        for r in state["rp_data"]:
+            lines.append(f"{r[0]}: SGL:{r[1]} STL:{r[2]} SBL:{r[3]} SSL:{r[4]}")
+        lines.append("\n=== 2. CUSPS (H1 to H12) ===")
         for h in state["houses_data"]:
             lines.append(f"{h[0]}: {h[1]} {h[2]} | SGL:{h[3]} STL:{h[4]} SBL:{h[5]} SSL:{h[6]}")
-        lines.append("\n=== 2. PLANETS ===")
+        lines.append("\n=== 3. PLANETS (Sign, Pos, PS, Occ, Own, 4-Step, Aspects) ===")
         for p in state["planets_data"]:
             asp = get_western_aspects(normalize_token(p[0]), state["planets_deg"], orb=3.5)
-            lines.append(f"{p[0]} | Occ:{p[1]} | Sign:{p[2]} {p[3]} | PS:{p[4]} | Own(U):{p[5]} | Own(T):{p[6]} | SGL:{p[7]} STL:{p[8]} SBL:{p[9]} SSL:{p[10]} | Aspects:{', '.join([f'{k}({v})' for k, v in asp.items()]) or 'None'}")
-        lines.append("\n=== 3. H1, H11, H12 4-STEP ===")
+            lines.append(f"{p[0]} | Sign:{p[1]} {p[2]} | PS:{p[3]} | Occ:{p[4]} | Own(U):{p[5]} | Own(T):{p[6]} | SGL:{p[7]} STL:{p[8]} SBL:{p[9]} SSL:{p[10]} | Aspects:{', '.join([f'{k}({v})' for k, v in asp.items()]) or 'None'}")
+        lines.append("\n=== 4. H1, H11, H12 4-STEP ===")
         for h_num in [1, 11, 12]:
             _, _, csl, _, _ = state["cusps_lords"][h_num - 1]
             csl_stl, csl_sbl = state["planets_lords"][csl][1], state["planets_lords"][csl][2]
             lines.append(f"H{h_num} -> Step1:{csl}, Step2:{csl_stl}, Step3:{csl_sbl}, Step4:{state['planets_lords'][csl_sbl][1]}")
         c_date = state["chart_dt"].date()
         mkt_start, mkt_end = datetime(c_date.year, c_date.month, c_date.day, 9, 15, 0), datetime(c_date.year, c_date.month, c_date.day, 15, 30, 0)
-        lines.append("\n=== 4. INTRADAY DBASP + 6th LEVEL (09:15 - 15:30) ===")
+        lines.append("\n=== 5. INTRADAY DBASP + 6th LEVEL (09:15 - 15:30) ===")
         for md in state["mahadashas"]:
             if md["end"] < mkt_start or md["start"] > mkt_end: continue
             for bd in generate_sub_periods(md["start"], md["days"], md["lord_idx"]):
@@ -661,7 +724,7 @@ def main(page: ft.Page):
                                     e_clip = min(dd["end"], mkt_end).strftime("%H:%M:%S")
                                     lines.append(f"{md['lord']}-{bd['lord']}-{ad['lord']}-{sd['lord']}-{pd['lord']}-{dd['lord']}: {s_clip} -> {e_clip}")
         page.set_clipboard("\n".join(lines))
-        status_text.value = "Copied Full Chart + Intraday DBASP (09:15-15:30)!"
+        status_text.value = "Copied Full Chart + RP + Intraday DBASP (09:15-15:30)!"
         page.update()
 
 
@@ -688,7 +751,7 @@ def main(page: ft.Page):
             lat_input.value, lon_input.value, selected_date_state["date"], date_btn.text = str(data["lat"]), str(data["lon"]), data["date"], f"Date: {data['date']}"
             hour_dropdown.value, min_dropdown.value, sec_dropdown.value = data["time"].split(":")
             sync_to_timeline(force=True)
-            state.update({"is_horary": data.get("is_horary", False), "horary_num": data.get("horary_num"), "ps_planets": set(data.get("ps_planets", [])), "rp_data": data["rp_data"], "houses_data": data["houses_data"], "planets_data": [[r[0], r[1], r[3], r[2]] + r[4:] if len(r) >= 5 and "°" in str(r[2]) else r for r in data["planets_data"]], "planets_deg": data["planets_deg"], "planets_lords": data["planets_lords"], "cusps_lords": data["cusps_lords"], "moon_deg": data["moon_deg"], "ayanamsa": data["ayanamsa"], "chart_dt": dt_ist, "mahadashas": get_mahadashas(data["moon_deg"], dt_ist), "expanded_nodes": set(), "timeline_data": None, "tap_log": []})
+            state.update({"is_horary": data.get("is_horary", False), "horary_num": data.get("horary_num"), "ps_planets": set(data.get("ps_planets", [])), "rp_data": data["rp_data"], "houses_data": data["houses_data"], "planets_data": normalize_planet_rows(data["planets_data"]), "planets_deg": data["planets_deg"], "planets_lords": data["planets_lords"], "cusps_lords": data["cusps_lords"], "moon_deg": data["moon_deg"], "ayanamsa": data["ayanamsa"], "chart_dt": dt_ist, "mahadashas": get_mahadashas(data["moon_deg"], dt_ist), "expanded_nodes": set(), "timeline_data": None, "tap_log": []})
             clear_all_highlights(), scroll_rows_cache.clear(), close_overlay(saved_dialog), render_all()
             status_text.value = f"Loaded: {data.get('title')}"
             page.update()
@@ -711,7 +774,7 @@ def main(page: ft.Page):
             dt_ist = datetime.strptime(f"{selected_date_state['date']} {time_str}", "%Y-%m-%d %H:%M:%S")
             req = urllib.request.Request(API_URL, data=json.dumps({"lat": float(lat_input.value), "lon": float(lon_input.value), "date": selected_date_state["date"], "time": time_str, "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "horary_num": horary_val}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(req, timeout=60) as resp: data = json.loads(resp.read().decode("utf-8"))
-            state.update({"is_horary": data.get("is_horary", False), "horary_num": horary_val, "ps_planets": set(data.get("ps_planets", [])), "rp_data": data["rp_data"], "houses_data": data["houses_data"], "planets_data": [[r[0], r[1], r[3], r[2]] + r[4:] if len(r) >= 5 and "°" in str(r[2]) else r for r in data["planets_data"]], "planets_deg": data["planets_deg"], "planets_lords": data["planets_lords"], "cusps_lords": data["cusps_lords"], "moon_deg": data["moon_deg"], "ayanamsa": data["ayanamsa"], "chart_dt": dt_ist, "mahadashas": get_mahadashas(data["moon_deg"], dt_ist), "expanded_nodes": set(), "tap_log": []})
+            state.update({"is_horary": data.get("is_horary", False), "horary_num": horary_val, "ps_planets": set(data.get("ps_planets", [])), "rp_data": data["rp_data"], "houses_data": data["houses_data"], "planets_data": normalize_planet_rows(data["planets_data"]), "planets_deg": data["planets_deg"], "planets_lords": data["planets_lords"], "cusps_lords": data["cusps_lords"], "moon_deg": data["moon_deg"], "ayanamsa": data["ayanamsa"], "chart_dt": dt_ist, "mahadashas": get_mahadashas(data["moon_deg"], dt_ist), "expanded_nodes": set(), "tap_log": []})
             clear_all_highlights(), scroll_rows_cache.clear()
             status_text.value = f"Ready | Ayanamsa: {round(data['ayanamsa'], 4)}°"
             render_all()
@@ -719,6 +782,7 @@ def main(page: ft.Page):
             status_text.value = f"Error: {str(ex)}"
         finally:
             loading_ring.visible = False; page.update()
+
 
     tl_loading_ring = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
     tl_status_text = ft.Text("", size=11, italic=True, color=ft.Colors.AMBER_400)
