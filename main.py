@@ -644,7 +644,7 @@ def main(page: ft.Page):
             lines.append(f"H{h_num} -> Step1:{csl}, Step2:{csl_stl}, Step3:{csl_sbl}, Step4:{state['planets_lords'][csl_sbl][1]}")
         c_date = state["chart_dt"].date()
         mkt_start, mkt_end = datetime(c_date.year, c_date.month, c_date.day, 9, 15, 0), datetime(c_date.year, c_date.month, c_date.day, 15, 30, 0)
-        lines.append("\n=== 4. INTRADAY DBASP (09:15 - 15:30) ===")
+        lines.append("\n=== 4. INTRADAY DBASP + 6th LEVEL (09:15 - 15:30) ===")
         for md in state["mahadashas"]:
             if md["end"] < mkt_start or md["start"] > mkt_end: continue
             for bd in generate_sub_periods(md["start"], md["days"], md["lord_idx"]):
@@ -654,11 +654,16 @@ def main(page: ft.Page):
                     for sd in generate_sub_periods(ad["start"], ad["days"], ad["lord_idx"]):
                         if sd["end"] < mkt_start or sd["start"] > mkt_end: continue
                         for pd in generate_sub_periods(sd["start"], sd["days"], sd["lord_idx"]):
-                            if pd["start"] <= mkt_end and pd["end"] >= mkt_start:
-                                lines.append(f"{md['lord']}-{bd['lord']}-{ad['lord']}-{sd['lord']}-{pd['lord']}: {pd['start'].strftime('%H:%M:%S')} -> {pd['end'].strftime('%H:%M:%S')}")
+                            if pd["end"] < mkt_start or pd["start"] > mkt_end: continue
+                            for dd in generate_sub_periods(pd["start"], pd["days"], pd["lord_idx"]):
+                                if dd["start"] <= mkt_end and dd["end"] >= mkt_start:
+                                    s_clip = max(dd["start"], mkt_start).strftime("%H:%M:%S")
+                                    e_clip = min(dd["end"], mkt_end).strftime("%H:%M:%S")
+                                    lines.append(f"{md['lord']}-{bd['lord']}-{ad['lord']}-{sd['lord']}-{pd['lord']}-{dd['lord']}: {s_clip} -> {e_clip}")
         page.set_clipboard("\n".join(lines))
-        status_text.value = "Copied Full Chart + DBASP + AI Prompt to Clipboard!"
+        status_text.value = "Copied Full Chart + Intraday DBASP (09:15-15:30)!"
         page.update()
+
 
 
     save_name_input = ft.TextField(label="Chart Name", hint_text="e.g. Nifty 9:15")
