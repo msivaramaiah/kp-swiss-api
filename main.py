@@ -645,45 +645,6 @@ def main(page: ft.Page):
     def render_all():
         render_tables(), render_4step_panel(), render_vimshottari(), render_timeline(), render_tap_log()
 
-    def load_saved_file(fpath):
-        try:
-            with gzip.open(fpath, "rt", encoding="utf-8") as f: data = json.load(f)
-            dt_ist = datetime.strptime(f"{data['date']} {data['time']}", "%Y-%m-%d %H:%M:%S")
-            lat_input.value, lon_input.value, selected_date_state["date"], date_btn.text = str(data["lat"]), str(data["lon"]), data["date"], f"Date: {data['date']}"
-            hour_dropdown.value, min_dropdown.value, sec_dropdown.value = data["time"].split(":")
-            sync_to_timeline(force=True)
-            state.update({"is_horary": data.get("is_horary", False), "horary_num": data.get("horary_num"), "ps_planets": set(data.get("ps_planets", [])), "rp_data": data["rp_data"], "houses_data": data["houses_data"], "planets_data": normalize_planet_rows(data["planets_data"]), "planets_deg": data["planets_deg"], "planets_lords": data["planets_lords"], "cusps_lords": data["cusps_lords"], "moon_deg": data["moon_deg"], "ayanamsa": data["ayanamsa"], "chart_dt": dt_ist, "mahadashas": get_mahadashas(data["moon_deg"], dt_ist), "expanded_nodes": set(), "timeline_data": None, "tap_log": []})
-            clear_all_highlights(), scroll_rows_cache.clear(), close_overlay(saved_dialog), render_all()
-            status_text.value = f"Loaded: {data.get('title')}"
-            page.update()
-        except Exception as ex:
-            status_text.value = f"Load Error: {str(ex)}"; page.update()
-
-    def open_saved_list(e):
-        dismiss_keyboard()
-        files = sorted([f for f in os.listdir(get_save_dir()) if f.endswith(".kpz")], reverse=True)
-        saved_list_col.controls = [ft.Row([ft.TextButton(text=fn[:-4], on_click=lambda e, p=os.path.join(get_save_dir(), fn): load_saved_file(p), expand=True), ft.IconButton(icon=ft.Icons.DELETE, icon_color=ft.Colors.RED_400, on_click=lambda e, p=os.path.join(get_save_dir(), fn): (os.remove(p), open_saved_list(None)))]) for fn in files] or [ft.Text("No saved charts yet.")]
-        open_overlay(saved_dialog)
-
-    def calculate_chart(e):
-        dismiss_keyboard()
-        try:
-            horary_val = int(horary_input.value.strip()) if horary_input.value.strip().isdigit() else None
-            loading_ring.visible, status_text.value = True, "Calculating..."
-            page.update()
-            time_str = f"{hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value}"
-            dt_ist = datetime.strptime(f"{selected_date_state['date']} {time_str}", "%Y-%m-%d %H:%M:%S")
-            req = urllib.request.Request(API_URL, data=json.dumps({"lat": float(lat_input.value), "lon": float(lon_input.value), "date": selected_date_state["date"], "time": time_str, "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "horary_num": horary_val}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=60) as resp: data = json.loads(resp.read().decode("utf-8"))
-            state.update({"is_horary": data.get("is_horary", False), "horary_num": horary_val, "ps_planets": set(data.get("ps_planets", [])), "rp_data": data["rp_data"], "houses_data": data["houses_data"], "planets_data": normalize_planet_rows(data["planets_data"]), "planets_deg": data["planets_deg"], "planets_lords": data["planets_lords"], "cusps_lords": data["cusps_lords"], "moon_deg": data["moon_deg"], "ayanamsa": data["ayanamsa"], "chart_dt": dt_ist, "mahadashas": get_mahadashas(data["moon_deg"], dt_ist), "expanded_nodes": set(), "tap_log": []})
-            clear_all_highlights(), scroll_rows_cache.clear()
-            status_text.value = f"Ready | Ayanamsa: {round(data['ayanamsa'], 4)}°"
-            render_all()
-        except Exception as ex:
-            status_text.value = f"Error: {str(ex)}"
-        finally:
-            loading_ring.visible = False; page.update()
-
     def copy_ai_analysis_prompt(e):
         dismiss_keyboard()
         if not state["houses_data"] or not state["planets_data"]:
