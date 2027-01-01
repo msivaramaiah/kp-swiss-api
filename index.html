@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KP Astrology Pro (Swiss Ephemeris)</title>
+<style>
+  :root { --bg: #ffffff; --fg: #111827; --card: #f3f4f6; --border: #d1d5db; --hdr-bg: #e0e7ff; --hdr-fg: #1e1b4b; }
+  body.dark { --bg: #000000; --fg: #f3f4f6; --card: #161b22; --border: #30363d; --hdr-bg: #1e1b4b; --hdr-fg: #e0e7ff; }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body { margin: 0; padding: 8px; background: var(--bg); color: var(--fg); font-size: 13px; }
+  h2 { margin: 4px 0 8px; font-size: 16px; color: #4f46e5; }
+  body.dark h2 { color: #a5b4fc; }
+  h3 { margin: 14px 0 6px; font-size: 14px; color: #3730a3; }
+  body.dark h3 { color: #93c5fd; }
+  .row { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; align-items: center; }
+  input, select, button { padding: 7px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font-size: 12px; }
+  input, select { flex: 1; min-width: 70px; }
+  button { cursor: pointer; font-weight: 600; border: none; color: #fff; background: #4338ca; }
+  button.teal { background: #0f766e; } button.grey { background: #475569; } button.purple { background: #6d28d9; }
+  button.orange { background: #c2410c; } button.brown { background: #78350f; } button.sm { padding: 5px 8px; font-size: 11px; }
+  .status { font-size: 11.5px; margin: 4px 0; color: #0284c7; font-weight: 500; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 10px; max-height: 380px; }
+  table { border-collapse: collapse; width: max-content; font-size: 10.5px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 4px 5px; text-align: center; white-space: nowrap; cursor: pointer; }
+  th { background: var(--hdr-bg); color: var(--hdr-fg); position: sticky; top: 0; z-index: 2; font-weight: 700; }
+  th:first-child, td:first-child { position: sticky; left: 0; z-index: 3; background: var(--card); border-right: 1.5px solid #6366f1; font-weight: 700; }
+  th:first-child { background: var(--hdr-bg); z-index: 4; }
+  .ps-under { font-weight: 900; text-decoration: underline; text-decoration-thickness: 2px; }
+  .retro { color: #dc2626; font-weight: 700; } body.dark .retro { color: #f87171; }
+  .hl-word { background: #fcd34d !important; color: #000 !important; font-weight: 700; }
+  .hl-dasha { background: #7e22ce !important; color: #fff !important; font-weight: 700; }
+  .hl-step { background: #16a34a !important; color: #fff !important; font-weight: 700; }
+  .asp-Conj { background: #ea580c !important; color: #fff !important; }
+  .asp-Opp { background: #dc2626 !important; color: #fff !important; }
+  .asp-Trin { background: #2563eb !important; color: #fff !important; }
+  .asp-Squ { background: #9333ea !important; color: #fff !important; }
+  .asp-Sext { background: #0d9488 !important; color: #fff !important; }
+  .dasha-card { padding: 6px 8px; border: 1px solid var(--border); border-radius: 5px; margin: 3px 0; cursor: pointer; display: flex; justify-content: space-between; font-size: 11.5px; background: var(--card); }
+  .dasha-run { background: #fef08a; color: #000; border-color: #eab308; }
+  body.dark .dasha-run { background: #422006; color: #fef08a; }
+  .log-item { padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; margin-bottom: 4px; font-size: 11px; background: var(--card); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .log-sub { margin-left: 16px; opacity: 0.92; }
+  .badge { padding: 2px 5px; border-radius: 4px; color: #fff; font-weight: 700; font-size: 10px; }
+</style>
+</head>
+<body>
+<div class="row" style="justify-content:space-between;">
+  <h2>KP Astrology Pro (Web)</h2>
+  <button class="sm grey" onclick="document.body.classList.toggle('dark')">🌓 Theme</button>
+</div>
+<div class="row">
+  <select id="citySelect" onchange="onCityChange()">
+    <option value="19.0549,72.8692">Mumbai (NSE)</option>
+    <option value="16.5062,80.6480">Vijayawada</option>
+    <option value="17.3850,78.4867">Hyderabad</option>
+    <option value="28.6139,77.2090">New Delhi</option>
+    <option value="custom">Custom / Searched</option>
+  </select>
+</div>
+<div class="row">
+  <input id="locSearch" placeholder="City name or Google Maps link / coords">
+  <button onclick="searchLocation()">🔍</button>
+</div>
+<div class="row">
+  <input id="latInput" value="19.0549" placeholder="Latitude">
+  <input id="lonInput" value="72.8692" placeholder="Longitude">
+</div>
+<div class="row">
+  <input type="date" id="dateInput">
+  <input type="time" id="timeInput" step="1" value="09:15:00">
+</div>
+<div class="row">
+  <select id="ayanSelect">
+    <option value="KP_NKPA">KP New (NKPA)</option>
+    <option value="KP_NEW">KP New (VP291)</option>
+    <option value="KP_OLD">KP Old</option>
+  </select>
+  <select id="nodeSelect">
+    <option value="MEAN">Mean Node</option>
+    <option value="TRUE">True Node</option>
+  </select>
+</div>
+<div class="row">
+  <input type="number" id="horaryInput" placeholder="Horary (1-249) Optional" min="1" max="249">
+  <label style="font-size:11.5px;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="geoCheck"> Geocentric</label>
+</div>
+<div class="row">
+  <button style="flex:1;padding:9px;" onclick="calculateChart()">🚀 Calculate Houses & Planets</button>
+</div>
+<div class="row">
+  <button class="teal sm" onclick="saveOffline()">💾 Save</button>
+  <button class="grey sm" onclick="loadOffline()">📂 Saved</button>
+  <button class="purple sm" onclick="copyAiPrompt()">📋 Copy AI Prompt</button>
+</div>
+<div id="statusText" class="status">Ready.</div>
+<div id="selInfo" class="status" style="color:#6366f1;">Underlined Bold = PS | Tap any cell to highlight.</div>
+<div id="tablesArea"></div>
+<div id="fourStepArea"></div>
+<div id="dashaArea"></div>
+<hr>
+<h3>6. Lagna CSL Timeline (±30m / ±12h)</h3>
+<div class="row">
+  <input id="tlLat" value="19.0549"><input id="tlLon" value="72.8692">
+  <button class="sm grey" onclick="syncTimeline()">🔄 Sync</button>
+</div>
+<div class="row">
+  <input type="date" id="tlDate"><input type="time" id="tlTime" step="1" value="09:15:00">
+</div>
+<div class="row">
+  <button class="orange sm" onclick="fetchTimeline(30)">Lagna CSL (±30m)</button>
+  <button class="brown sm" onclick="fetchTimeline(720)">Lagna CSL (±12h)</button>
+</div>
+<div id="tlStatus" class="status"></div>
+<div id="tlArea"></div>
+<hr>
+<div class="row" style="justify-content:space-between;">
+  <h3 style="margin:0;">7. Selected Planets Significators Log</h3>
+  <button class="sm grey" onclick="STATE.tapLog=[];renderTapLog();">Clear</button>
+</div>
+<div id="tapLogArea" style="margin-top:6px;"></div>
+<script>
+const BASE_API = "https://" + "kp-swiss-api" + ".onrender.com";
+const DASHA_LORDS = ["Ke", "Ve", "Su", "Mo", "Ma", "Ra", "Ju", "Sa", "Me"];
+const DASHA_YEARS = [7, 20, 6, 10, 7, 18, 16, 19, 17];
+const PLANET_SET = new Set(["Su", "Mo", "Ma", "Me", "Ju", "Ve", "Sa", "Ra", "Ke"]);
+
+const STATE = {
+  data: null, timeline: null, mahadashas: [], expanded: new Set(),
+  hlWord: null, dashaPlanets: new Set(), dashaKey: null,
+  stepPrimary: null, stepAspects: {}, selStep: null, selHouse: null,
+  chartDt: new Date(), tapLog: []
+};
+
+const todayStr = new Date().toISOString().slice(0, 10);
+document.getElementById("dateInput").value = todayStr;
+document.getElementById("tlDate").value = todayStr;
+
+function normToken(t) { return String(t).replace(" (R)", "").trim(); }
+
+function onCityChange() {
+  const v = document.getElementById("citySelect").value;
+  if (v !== "custom") {
+    const [lat, lon] = v.split(",");
+    document.getElementById("latInput").value = lat;
+    document.getElementById("lonInput").value = lon;
+    syncTimeline();
+  }
+}
+
+function syncTimeline() {
+  document.getElementById("tlLat").value = document.getElementById("latInput").value;
+  document.getElementById("tlLon").value = document.getElementById("lonInput").value;
+  document.getElementById("tlDate").value = document.getElementById("dateInput").value;
+  document.getElementById("tlTime").value = document.getElementById("timeInput").value;
+}
+
+async function searchLocation() {
+  const q = document.getElementById("locSearch").value.trim();
+  if (!q) return;
+  const st = document.getElementById("statusText");
+  const m = q.match(/(@|q=|ll=|3d)?(-?\d{1,2}\.\d+)[,\s!4d]+(-?\d{1,3}\.\d+)/);
+  if (m) {
+    document.getElementById("latInput").value = parseFloat(m[2]).toFixed(5);
+    document.getElementById("lonInput").value = parseFloat(m[3]).toFixed(5);
+    document.getElementById("citySelect").value = "custom";
+    syncTimeline();
+    st.textContent = "Extracted Coordinates!";
+    return;
+  }
+  try {
+    st.textContent = "Searching city...";
+    const url = "https://" + "nominatim.openstreetmap.org" + `/search?q=${encodeURIComponent(q)}&format=json&limit=1`;
+    const res = await fetch(url);
+    const arr = await res.json();
+    if (arr && arr.length) {
+      document.getElementById("latInput").value = parseFloat(arr[0].lat).toFixed(4);
+      document.getElementById("lonInput").value = parseFloat(arr[0].lon).toFixed(4);
+      document.getElementById("citySelect").value = "custom";
+      syncTimeline();
+      st.textContent = "Found: " + arr[0].display_name.split(",")[0];
+    } else st.textContent = "Location not found.";
+  } catch (e) { st.textContent = "Search Error: " + e.message; }
+}
+
+function getWesternAspects(target, degMap, orb = 3.5) {
+  if (!degMap || !(target in degMap)) return {};
+  const tDeg = degMap[target];
+  const angles = { 0: "Conj", 60: "Sext", 90: "Squ", 120: "Trin", 180: "Opp" };
+  const res = {};
+  for (const [p, deg] of Object.entries(degMap)) {
+    if (p === target) continue;
+    const diff = Math.abs(((deg - tDeg + 180) % 360 + 360) % 360 - 180);
+    for (const [ang, name] of Object.entries(angles)) {
+      if (Math.abs(diff - Number(ang)) <= orb) { res[p] = name; break; }
+    }
+  }
+  return res;
+}
+
+function generateSubPeriods(startMs, durDays, startIdx) {
+  const out = [];
+  let cur = startMs;
+  for (let i = 0; i < 9; i++) {
+    const idx = (startIdx + i) % 9;
+    const subDays = durDays * (DASHA_YEARS[idx] / 120.0);
+    const end = cur + subDays * 86400000;
+    out.push({ lord: DASHA_LORDS[idx], idx, start: cur, end, days: subDays });
+    cur = end;
+  }
+  return out;
+}
+
+function getMahadashas(moonDeg, birthMs) {
+  const totalMins = (((moonDeg % 360) + 360) % 360) * 60.0;
+  const nakIdx = Math.floor(totalMins / 800.0);
+  const startIdx = nakIdx % 9;
+  const passedFrac = (totalMins % 800.0) / 800.0;
+  const daysPerYear = 365.2425;
+  let cur = birthMs - passedFrac * DASHA_YEARS[startIdx] * daysPerYear * 86400000;
+  const out = [];
+  for (let i = 0; i < 9; i++) {
+    const idx = (startIdx + i) % 9;
+    const durDays = DASHA_YEARS[idx] * daysPerYear;
+    const end = cur + durDays * 86400000;
+    out.push({ lord: DASHA_LORDS[idx], idx, start: cur, end, days: durDays });
+    cur = end;
+  }
+  return out;
+}
+
+function normalizePlanetRows(rows) {
+  return rows.map(r => {
+    if (r.length >= 5 && String(r[2]).includes("°") && String(r[1]).startsWith("H")) {
+      return [r[0], r[3], r[2], r[4], r[1], ...r.slice(5)];
+    }
+    if (r.length >= 5 && String(r[3]).includes("°") && String(r[1]).startsWith("H")) {
+      return [r[0], r[2], r[3], r[4], r[1], ...r.slice(5)];
+    }
+    return r;
+  });
+}
+
+async function calculateChart() {
+  const st = document.getElementById("statusText");
+  try {
+    const hRaw = document.getElementById("horaryInput").value.trim();
+    const horaryNum = hRaw ? parseInt(hRaw, 10) : null;
+    if (horaryNum !== null && (horaryNum < 1 || horaryNum > 249)) {
+      st.textContent = "Horary must be 1 to 249!"; return;
+    }
+    st.textContent = "Connecting to Swiss Ephemeris Server (30-50s if waking up)...";
+    const dStr = document.getElementById("dateInput").value;
+    let tStr = document.getElementById("timeInput").value || "09:15:00";
+    if (tStr.length === 5) tStr += ":00";
+
+    const res = await fetch(`${BASE_API}/calculate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lat: parseFloat(document.getElementById("latInput").value),
+        lon: parseFloat(document.getElementById("lonInput").value),
+        date: dStr, time: tStr,
+        ayanamsa_type: document.getElementById("ayanSelect").value,
+        node_type: document.getElementById("nodeSelect").value,
+        use_geocentric: document.getElementById("geoCheck").checked,
+        horary_num: horaryNum
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "API Error");
+
+    data.planets_data = normalizePlanetRows(data.planets_data);
+    STATE.data = data;
+    STATE.chartDt = new Date(`${dStr}T${tStr}`);
+    STATE.mahadashas = getMahadashas(data.moon_deg, STATE.chartDt.getTime());
+    STATE.expanded = new Set();
+    STATE.tapLog = [];
+    clearHighlights();
+    st.textContent = `Ready | Ayanamsa: ${data.ayanamsa.toFixed(4)}°`;
+    renderAll();
+  } catch (e) { st.textContent = "Error: " + e.message; }
+}
+
+function clearHighlights() {
+  STATE.hlWord = null; STATE.dashaPlanets = new Set(); STATE.dashaKey = null;
+  STATE.stepPrimary = null; STATE.stepAspects = {}; STATE.selStep = null; STATE.selHouse = null;
+}
+
+function onCellTap(raw, tlIdx = null) {
+  const tok = normToken(raw);
+  if (!tok || tok === "-") return;
+  const prev = STATE.hlWord;
+  clearHighlights();
+  const infoEl = document.getElementById("selInfo");
+
+  if (prev === tok && tlIdx === null) {
+    infoEl.textContent = "Highlight cleared.";
+  } else {
+    STATE.hlWord = tok;
+    const planets = tok.split(",").map(s => s.trim()).filter(s => PLANET_SET.has(s));
+    if (planets.length) {
+      const target = planets[0];
+      if (tlIdx !== null && STATE.timeline && STATE.timeline.row_planets_deg) {
+        const degMap = STATE.timeline.row_planets_deg[tlIdx];
+        const rTime = STATE.timeline.rows[tlIdx][0];
+        const asp = getWesternAspects(target, degMap, 3.5);
+        STATE.stepAspects = asp;
+        infoEl.textContent = `TL [${rTime}] ${target} | Aspects: ${Object.entries(asp).map(([p, a]) => `${p}(${a})`).join(", ") || "None"}`;
+        appendLog(`TL ${rTime}`, planets, Object.fromEntries(Object.entries(asp).map(([p, a]) => [p, `TL Aspect: ${a}`])), tlIdx);
+      } else {
+        const asp = getWesternAspects(target, STATE.data.planets_deg, 3.5);
+        STATE.stepAspects = asp;
+        infoEl.textContent = `Selected: ${target} | Aspects: ${Object.entries(asp).map(([p, a]) => `${p}(${a})`).join(", ") || "None"}`;
+        appendLog("Tap", planets, Object.fromEntries(Object.entries(asp).map(([p, a]) => [p, `Aspect: ${a}`])));
+      }
+    } else infoEl.textContent = `Highlighted: ${tok}`;
+  }
+  renderAll();
+}
+
+function buildTableHtml(headers, rows, psSet, tlPassIdx = false) {
+  let html = `<div class="table-wrap"><table><thead><tr>${headers.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>`;
+  rows.forEach((row, rIdx) => {
+    const activePs = Array.isArray(psSet) ? new Set(psSet[rIdx] || []) : psSet;
+    html += "<tr>" + row.map(val => {
+      const sVal = String(val);
+      const tok = normToken(sVal);
+      const toks = tok.split(",").map(x => x.trim());
+      let cls = [];
+      if (activePs && activePs.has(tok)) cls.push("ps-under");
+      if (sVal.includes("(R)")) cls.push("retro");
+      if (STATE.stepPrimary === tok) cls.push("hl-step");
+      else if (tok in STATE.stepAspects) cls.push("asp-" + STATE.stepAspects[tok]);
+      else if (toks.some(t => STATE.dashaPlanets.has(t))) cls.push("hl-dasha");
+      else if (STATE.hlWord && toks.includes(STATE.hlWord)) cls.push("hl-word");
+      const esc = sVal.replace(/'/g, "\\'");
+      return `<td class="${cls.join(" ")}" onclick="onCellTap('${esc}', ${tlPassIdx ? rIdx : "null"})">${sVal}</td>`;
+    }).join("") + "</tr>";
+  });
+  return html + "</tbody></table></div>";
+}
+function renderTables() {
+  const d = STATE.data;
+  if (!d) return;
+  const ps = new Set(d.ps_planets || []);
+  document.getElementById("tablesArea").innerHTML =
+    `<h3>1. Ruling Planets (RP)</h3>` + buildTableHtml(["Factor", "SGL", "STL", "SBL", "SSL"], d.rp_data, ps) +
+    `<h3>2. Placidus Houses</h3>` + buildTableHtml(["House", "Sign", "Degree", "SGL", "STL", "SBL", "SSL", "SSSL"], d.houses_data, ps) +
+    `<h3>3. Planets Positions (Underlined Bold = PS)</h3>` + buildTableHtml(["Planet", "Sign", "Position", "PS", "Occ", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], d.planets_data, ps);
+}
+
+function select4Step(step, house) {
+  STATE.selStep = step || STATE.selStep || 1;
+  STATE.selHouse = house || STATE.selHouse || 1;
+  const d = STATE.data;
+  if (!d) return;
+  const csl = d.cusps_lords[STATE.selHouse - 1][2];
+  const stl = d.planets_lords[csl][1];
+  const sbl = d.planets_lords[csl][2];
+  const sblStl = d.planets_lords[sbl][1];
+  const map = { 1: [csl, `Step 1 (CSL H${STATE.selHouse}): ${csl}`], 2: [stl, `Step 2 (Star ${csl}): ${stl}`], 3: [sbl, `Step 3 (Sub ${csl}): ${sbl}`], 4: [sblStl, `Step 4 (Star ${sbl}): ${sblStl}`] };
+  const [target, desc] = map[STATE.selStep];
+  const asp = getWesternAspects(target, d.planets_deg, 3.5);
+  clearHighlights();
+  STATE.selStep = step || STATE.selStep; STATE.selHouse = house || STATE.selHouse;
+  STATE.stepPrimary = target; STATE.stepAspects = asp;
+  document.getElementById("selInfo").textContent = `${desc} | Aspects: ${Object.entries(asp).map(([p, a]) => `${p}(${a})`).join(", ") || "None"}`;
+  appendLog(`H${STATE.selHouse} Step ${STATE.selStep}`, [target], Object.fromEntries(Object.entries(asp).map(([p, a]) => [p, `Aspect: ${a}`])));
+  renderAll();
+}
+
+function render4Step() {
+  if (!STATE.data) return;
+  const sBtns = [1, 2, 3, 4].map(s => `<button class="sm ${STATE.selStep === s ? "" : "grey"}" style="${STATE.selStep === s ? "background:#15803d" : ""}" onclick="select4Step(${s}, null)">Step ${s}</button>`).join("");
+  const hBtns = Array.from({ length: 12 }, (_, i) => i + 1).map(h => `<button class="sm ${STATE.selHouse === h ? "" : "grey"}" onclick="select4Step(null, ${h})">${h}</button>`).join("");
+  document.getElementById("fourStepArea").innerHTML = `<h3>4. Sunil Gondhalekar 4-Step Theory</h3><div class="row">${sBtns}</div><div class="row">${hBtns}</div>`;
+}
+
+function tapDasha(key, canExp) {
+  const chain = key.split(">");
+  clearHighlights();
+  STATE.dashaPlanets = new Set(chain); STATE.dashaKey = key;
+  const pri = chain[0];
+  const rel = Object.fromEntries(chain.slice(1).map(p => [p, `Sub: ${p}`]));
+  const asp = getWesternAspects(pri, STATE.data.planets_deg, 3.5);
+  STATE.stepAspects = asp;
+  for (const [p, a] of Object.entries(asp)) if (!(p in rel) && p !== pri) rel[p] = `Aspect: ${a}`;
+  document.getElementById("selInfo").textContent = `Dasha: ${chain.join("-")}`;
+  appendLog(`Dasha ${chain.join("-")}`, [pri], rel);
+  if (canExp) {
+    if (STATE.expanded.has(key)) { [...STATE.expanded].forEach(k => { if (k === key || k.startsWith(key + ">")) STATE.expanded.delete(k); }); }
+    else STATE.expanded.add(key);
+  }
+  renderAll();
+}
+
+function fmtMs(ms, lvl) {
+  const dt = new Date(ms);
+  const pad = n => String(n).padStart(2, "0");
+  const d = `${pad(dt.getDate())}-${dt.toLocaleString("en", { month: "short" })}`;
+  return lvl <= 1 ? `${d}-${dt.getFullYear()}` : `${d} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
+}
+
+function buildDashaHtml(periods, lvl, parentKey, prefix) {
+  const names = ["D", "B", "A", "S", "P"];
+  const nowMs = STATE.chartDt.getTime();
+  let html = "";
+  for (const p of periods) {
+    const key = parentKey ? `${parentKey}>${p.lord}` : p.lord;
+    const isExp = STATE.expanded.has(key), isRun = nowMs >= p.start && nowMs <= p.end, canExp = lvl < 4;
+    const icon = canExp ? (isExp ? "▼ " : "▶ ") : "• ";
+    html += `<div class="dasha-card ${isRun ? "dasha-run" : ""}" style="margin-left:${lvl * 12}px;${STATE.dashaKey === key ? "border:2px solid #9333ea" : ""}" onclick="tapDasha('${key}', ${canExp})"><b>${icon}${[...prefix, p.lord].join("-")} (${names[lvl]})</b><span>${fmtMs(p.start, lvl)} → ${fmtMs(p.end, lvl)}</span></div>`;
+    if (isExp && canExp) html += buildDashaHtml(generateSubPeriods(p.start, p.days, p.idx), lvl + 1, key, [...prefix, p.lord]);
+  }
+  return html;
+}
+
+function renderDasha() {
+  if (!STATE.mahadashas.length) return;
+  document.getElementById("dashaArea").innerHTML = `<h3>5. Vimshottari Dasha (DBASP)</h3>` + buildDashaHtml(STATE.mahadashas, 0, "", []);
+}
+function getPlanetInfo(pCode, tlIdx = null) {
+  if (tlIdx !== null && STATE.timeline) {
+    const order = ["Su", "Mo", "Ma", "Ra", "Ju", "Sa", "Me", "Ke", "Ve"];
+    const pIdx = order.indexOf(pCode);
+    if (pIdx === -1) return null;
+    const base = 1 + 36 + pIdx * 5;
+    const row = STATE.timeline.rows[tlIdx];
+    const psList = STATE.timeline.row_ps_list?.[tlIdx] || [];
+    return { planet: pCode, occ: row[base + 3], ps: psList.includes(pCode) ? "Yes" : "No", ownU: row[base + 4], ownT: "-" };
+  }
+  const row = STATE.data?.planets_data?.find(r => normToken(r[0]) === pCode);
+  return row ? { planet: row[0], occ: row[4], ps: row[3] === "True" ? "Yes" : "No", ownU: row[5], ownT: row[6] } : null;
+}
+
+function appendLog(tag, priList, relDict = {}, tlIdx = null) {
+  priList.forEach(p => { const info = getPlanetInfo(p, tlIdx); if (info) STATE.tapLog.push({ tag, isRel: false, ...info }); });
+  Object.entries(relDict).forEach(([p, desc]) => { const info = getPlanetInfo(p, tlIdx); if (info) STATE.tapLog.push({ tag: desc, isRel: true, ...info }); });
+  renderTapLog();
+}
+
+function renderTapLog() {
+  const el = document.getElementById("tapLogArea");
+  if (!STATE.tapLog.length) { el.innerHTML = `<div class="status">Tap any planet, 4-Step, Dasha, or Timeline cell to log here.</div>`; return; }
+  let mIdx = 0, sIdx = 0;
+  el.innerHTML = STATE.tapLog.map(it => {
+    const pre = !it.isRel ? `${++mIdx}. [${it.tag}]` : `${mIdx}.${++sIdx} ↳ [${it.tag}]`;
+    const ownStr = it.ownT !== "-" ? `Own(U): ${it.ownU} | Own(T): ${it.ownT}` : `Own: ${it.ownU}`;
+    const bCol = it.ps === "Yes" ? "#16a34a" : "#6b7280";
+    return `<div class="log-item ${it.isRel ? "log-sub" : ""}"><b>${pre}</b><b style="color:#ea580c">${it.planet}</b><b>Occ: ${it.occ}</b><span>${ownStr}</span><span class="badge" style="background:${bCol}">PS: ${it.ps}</span></div>`;
+  }).join("");
+}
+
+async function fetchTimeline(spanMins) {
+  const st = document.getElementById("tlStatus");
+  try {
+    st.textContent = `Calculating Lagna CSL (±${spanMins}m)...`;
+    let tStr = document.getElementById("tlTime").value || "09:15:00";
+    if (tStr.length === 5) tStr += ":00";
+    const res = await fetch(`${BASE_API}/csl_timeline`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lat: parseFloat(document.getElementById("tlLat").value),
+        lon: parseFloat(document.getElementById("tlLon").value),
+        date: document.getElementById("tlDate").value, time: tStr,
+        ayanamsa_type: document.getElementById("ayanSelect").value,
+        node_type: document.getElementById("nodeSelect").value,
+        use_geocentric: document.getElementById("geoCheck").checked,
+        span_minutes: spanMins
+      })
+    });
+    STATE.timeline = await res.json();
+    st.textContent = `Ready: ${STATE.timeline.total_changes} transitions`;
+    renderTimeline();
+  } catch (e) { st.textContent = "Timeline Error: " + e.message; }
+}
+
+function renderTimeline() {
+  const td = STATE.timeline;
+  if (!td) return;
+  const hHdrs = [], pHdrs = [];
+  for (let i = 1; i <= 12; i++) hHdrs.push(`H${i} SGL`, `H${i} STL`, `H${i} SBL`);
+  ["Su", "Mo", "Ma", "Ra", "Ju", "Sa", "Me", "Ke", "Ve"].forEach(p => pHdrs.push(`${p} SGL`, `${p} STL`, `${p} SBL`, `${p} Occ`, `${p} Own`));
+  document.getElementById("tlArea").innerHTML = buildTableHtml(["Time", ...hHdrs, ...pHdrs], td.rows, td.row_ps_list, true);
+}
+
+function renderAll() { renderTables(); render4Step(); renderDasha(); renderTimeline(); renderTapLog(); }
+
+function saveOffline() {
+  if (!STATE.data) return alert("Calculate a chart first!");
+  const name = prompt("Chart Name:", `Nifty_${document.getElementById("dateInput").value}`);
+  if (!name) return;
+  const saved = JSON.parse(localStorage.getItem("kp_web_charts") || "{}");
+  saved[name] = { lat: document.getElementById("latInput").value, lon: document.getElementById("lonInput").value, date: document.getElementById("dateInput").value, time: document.getElementById("timeInput").value, data: STATE.data };
+  localStorage.setItem("kp_web_charts", JSON.stringify(saved));
+  document.getElementById("statusText").textContent = `Saved '${name}' in Browser!`;
+}
+
+function loadOffline() {
+  const saved = JSON.parse(localStorage.getItem("kp_web_charts") || "{}");
+  const keys = Object.keys(saved);
+  if (!keys.length) return alert("No saved charts found.");
+  const pick = prompt("Enter exact name to load:\n" + keys.join("\n"), keys[0]);
+  if (!pick || !saved[pick]) return;
+  const item = saved[pick];
+  document.getElementById("latInput").value = item.lat; document.getElementById("lonInput").value = item.lon;
+  document.getElementById("dateInput").value = item.date; document.getElementById("timeInput").value = item.time;
+  syncTimeline();
+  STATE.data = item.data; STATE.data.planets_data = normalizePlanetRows(STATE.data.planets_data);
+  STATE.chartDt = new Date(`${item.date}T${item.time}`);
+  STATE.mahadashas = getMahadashas(STATE.data.moon_deg, STATE.chartDt.getTime());
+  STATE.expanded = new Set(); STATE.tapLog = []; clearHighlights(); renderAll();
+  document.getElementById("statusText").textContent = `Loaded '${pick}'`;
+}
+
+async function copyAiPrompt() {
+  if (!STATE.data) return alert("Generate a chart first!");
+  const d = STATE.data;
+  const dStr = document.getElementById("dateInput").value, tStr = document.getElementById("timeInput").value;
+  const lines = [`Act as an expert KP Financial Astrologer (Sunil Gondhalekar 4-Step Theory & Western Aspects) for Nifty intraday. Date: ${dStr} ${tStr} IST`, "\n=== 1. RULING PLANETS (RP) ==="];
+  d.rp_data.forEach(r => lines.push(`${r[0]}: SGL:${r[1]} STL:${r[2]} SBL:${r[3]} SSL:${r[4]}`));
+  lines.push("\n=== 2. CUSPS (H1 to H12) ===");
+  d.houses_data.forEach(h => lines.push(`${h[0]}: ${h[1]} ${h[2]} | SGL:${h[3]} STL:${h[4]} SBL:${h[5]} SSL:${h[6]}`));
+  lines.push("\n=== 3. PLANETS (Sign, Pos, PS, Occ, Own, 4-Step, Aspects) ===");
+  d.planets_data.forEach(p => {
+    const asp = getWesternAspects(normToken(p[0]), d.planets_deg, 3.5);
+    lines.push(`${p[0]} | Sign:${p[1]} ${p[2]} | PS:${p[3]} | Occ:${p[4]} | Own(U):${p[5]} | Own(T):${p[6]} | SGL:${p[7]} STL:${p[8]} SBL:${p[9]} SSL:${p[10]} | Aspects:${Object.entries(asp).map(([k, v]) => `${k}(${v})`).join(", ") || "None"}`);
+  });
+  lines.push("\n=== 4. H1, H11, H12 4-STEP ===");
+  [1, 11, 12].forEach(h => {
+    const csl = d.cusps_lords[h - 1][2], stl = d.planets_lords[csl][1], sbl = d.planets_lords[csl][2];
+    lines.push(`H${h} -> Step1:${csl}, Step2:${stl}, Step3:${sbl}, Step4:${d.planets_lords[sbl][1]}`);
+  });
+  const mStart = new Date(`${dStr}T09:15:00`).getTime(), mEnd = new Date(`${dStr}T15:30:00`).getTime();
+  lines.push("\n=== 5. INTRADAY DBASP + 6th LEVEL (09:15 - 15:30) ===");
+  for (const md of STATE.mahadashas) {
+    if (md.end < mStart || md.start > mEnd) continue;
+    for (const bd of generateSubPeriods(md.start, md.days, md.idx)) {
+      if (bd.end < mStart || bd.start > mEnd) continue;
+      for (const ad of generateSubPeriods(bd.start, bd.days, bd.idx)) {
+        if (ad.end < mStart || ad.start > mEnd) continue;
+        for (const sd of generateSubPeriods(ad.start, ad.days, ad.idx)) {
+          if (sd.end < mStart || sd.start > mEnd) continue;
+          for (const pd of generateSubPeriods(sd.start, sd.days, sd.idx)) {
+            if (pd.end < mStart || pd.start > mEnd) continue;
+            for (const dd of generateSubPeriods(pd.start, pd.days, pd.idx)) {
+              if (dd.start <= mEnd && dd.end >= mStart) {
+                const f = ms => new Date(ms).toTimeString().slice(0, 8);
+                lines.push(`${md.lord}-${bd.lord}-${ad.lord}-${sd.lord}-${pd.lord}-${dd.lord}: ${f(Math.max(dd.start, mStart))} -> ${f(Math.min(dd.end, mEnd))}`);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  await navigator.clipboard.writeText(lines.join("\n"));
+  document.getElementById("statusText").textContent = "Copied Full Chart + RP + Intraday DBASP (09:15-15:30)!";
+}
+renderTapLog();
+</script>
+</body>
+</html>
+
+
+
+
+
+
+  
