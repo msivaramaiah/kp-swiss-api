@@ -198,9 +198,11 @@ def get_cusps_at_dt(dt_ist, calc_lat, lon, ayanamsa_type):
         cusps_t, _ = swe.houses_ex(jd_ut, calc_lat, lon, b'P', swe.FLG_SIDEREAL)
         return list(cusps_t[:12]), jd_ut, ayan
 
+from fastapi.responses import FileResponse
+
 @app.get("/")
-def health_check():
-    return {"status": "online", "engine": "Swiss Ephemeris KP Pro v6"}
+def serve_web_app():
+    return FileResponse("index.html")
 
 @app.post("/calculate")
 def calculate_kp(req: ChartRequest):
