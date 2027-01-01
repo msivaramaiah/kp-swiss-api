@@ -27,6 +27,7 @@ class ChartRequest(BaseModel):
     lon: float
     date: str
     time: str
+    tz_offset: float = 5.5
     ayanamsa_type: str = "KP_NKPA"
     node_type: str = "MEAN"
     use_geocentric: bool = False
@@ -37,6 +38,7 @@ class CslTimelineRequest(BaseModel):
     lon: float
     date: str
     time: str
+    tz_offset: float = 5.5
     ayanamsa_type: str = "KP_NKPA"
     node_type: str = "MEAN"
     use_geocentric: bool = False
@@ -184,8 +186,8 @@ def get_house_for_planet(p_deg, cusps, cusp_orb=3.3333):
         return f"{base_h}, {next_h} (Conj)", base_h
     return base_h, base_h
 
-def get_cusps_at_dt(dt_ist, calc_lat, lon, ayanamsa_type):
-    dt_utc = dt_ist - timedelta(hours=5, minutes=30)
+def get_cusps_at_dt(dt_local, calc_lat, lon, ayanamsa_type, tz_offset=5.5):
+    dt_utc = dt_local - timedelta(hours=tz_offset)
     hour_dec = dt_utc.hour + dt_utc.minute / 60.0 + dt_utc.second / 3600.0
     jd_ut = swe.julday(dt_utc.year, dt_utc.month, dt_utc.day, hour_dec)
     if ayanamsa_type == "KP_NKPA":
@@ -214,11 +216,11 @@ def calculate_kp(req: ChartRequest):
         calc_lat = to_geocentric_lat(req.lat) if req.use_geocentric else req.lat
 
         if req.horary_num is not None:
-            _, jd_ut, ayanamsa = get_cusps_at_dt(dt_ist, calc_lat, req.lon, req.ayanamsa_type)
+            _, jd_ut, ayanamsa = get_cusps_at_dt(dt_ist, calc_lat, req.lon, req.ayanamsa_type, req.tz_offset)
             horary_asc_deg = KP_249_START_DEG[req.horary_num]
             cusps = get_horary_placidus_cusps(horary_asc_deg, ayanamsa, calc_lat)
         else:
-            cusps, jd_ut, ayanamsa = get_cusps_at_dt(dt_ist, calc_lat, req.lon, req.ayanamsa_type)
+            cusps, jd_ut, ayanamsa = get_cusps_at_dt(dt_ist, calc_lat, req.lon, req.ayanamsa_type, req.tz_offset)
 
         use_manual_ayan = (req.ayanamsa_type == "KP_NKPA")
         flags = (swe.FLG_MOSEPH | swe.FLG_SPEED) if use_manual_ayan else (swe.FLG_MOSEPH | swe.FLG_SIDEREAL | swe.FLG_SPEED)
@@ -325,7 +327,7 @@ def csl_timeline(req: CslTimelineRequest):
         transitions = []
 
         def get_lagna_sub(dt_val):
-            cusps, _, _ = get_cusps_at_dt(dt_val, calc_lat, req.lon, req.ayanamsa_type)
+            cusps, _, _ = get_cusps_at_dt(dt_val, calc_lat, req.lon, req.ayanamsa_type, req.tz_offset)
             _, sgl, stl, sbl, _, _ = get_kp_lords_5(cusps[0])
             return (sgl, stl, sbl), cusps
 
@@ -373,7 +375,7 @@ def csl_timeline(req: CslTimelineRequest):
                 if h_sgl in house_owners:
                     house_owners[h_sgl].append(f"H{i+1}")
 
-            _, jd_t, ayan_t = get_cusps_at_dt(t_dt, calc_lat, req.lon, req.ayanamsa_type)
+            _, jd_t, ayan_t = get_cusps_at_dt(t_dt, calc_lat, req.lon, req.ayanamsa_type, req.tz_offset)
             p_degs = {}
             for p_name, pid in p_ids.items():
                 xx, _ = swe.calc_ut(jd_t, pid, flags)
