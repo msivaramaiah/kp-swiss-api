@@ -267,7 +267,8 @@ async function calculateChart() {
         node_type: document.getElementById("nodeSelect").value,
         use_geocentric: document.getElementById("geoCheck").checked,
         horary_num: horaryNum
-      })
+      }),
+      tz_offset: parseFloat(document.getElementById("tzInput").value) || 5.5,
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "API Error");
