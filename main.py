@@ -363,6 +363,8 @@ def main(page: ft.Page):
         return {"planet": p_code, "occ": row_data[base_col + 3], "ps": "Yes" if is_ps else "No", "own_u": row_data[base_col + 4], "own_t": "-"}
 
     def append_planets_to_log(source_label, primary_list, related_dict=None, tl_row_idx=None):
+        if not state["log_enabled"]:
+          return
         added_names, entries = [], []
         for p in primary_list:
             if p in PLANET_SET:
@@ -838,8 +840,6 @@ def main(page: ft.Page):
         bottom=14,
     )
 
-    page.add(ft.Stack([ft.SafeArea(content=main_scroll_view, expand=True), anim_toast, float_log_btn], expand=True))
-    
     apply_theme_colors(), render_tap_log()
     zoomable_tables = ft.InteractiveViewer(min_scale=0.8, max_scale=3.0, pan_enabled=True, scale_enabled=True, content=ft.Column([rp_table_container, houses_table_container, planets_table_container]))
     main_scroll_view = ft.Column([
@@ -853,8 +853,8 @@ def main(page: ft.Page):
         ft.Container(content=ft.Column([ft.Divider(height=12), ft.Row([ft.Text("6. Lagna CSL Timeline (±30m / ±12h)", size=14, weight=ft.FontWeight.BOLD, color=ft.Colors.DEEP_ORANGE_400), ft.IconButton(icon=ft.Icons.SYNC, on_click=lambda e: (sync_to_timeline(force=True), page.update()))], alignment=ft.MainAxisAlignment.SPACE_BETWEEN), ft.Row([tl_lat_input, tl_lon_input], spacing=8), ft.Row([tl_date_btn], spacing=8), ft.Row([tl_hour_dropdown, tl_min_dropdown, tl_sec_dropdown], spacing=6), ft.Row([ft.ElevatedButton(text="Lagna CSL (±30m)", bgcolor=ft.Colors.DEEP_ORANGE_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(30), height=36), ft.ElevatedButton(text="Lagna CSL (±12h)", bgcolor=ft.Colors.BROWN_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(720), height=36), tl_loading_ring], spacing=6, wrap=True), tl_status_text, timeline_container], spacing=6)),
         ft.Container(content=ft.Column([ft.Divider(height=12), ft.Row([ft.Text("7. Selected Planets Significators Log", size=13.5, weight=ft.FontWeight.BOLD, color=ft.Colors.CYAN_400), ft.TextButton("Clear Log", icon=ft.Icons.DELETE_SWEEP, on_click=lambda e: (state.update({"tap_log": []}), render_tap_log(), page.update()))], alignment=ft.MainAxisAlignment.SPACE_BETWEEN), tap_log_list_col], spacing=6)),
     ], scroll=ft.ScrollMode.AUTO, expand=True)
-    page.add(ft.Stack([ft.SafeArea(content=main_scroll_view, expand=True), anim_toast], expand=True))
-
+    page.add(ft.Stack([ft.SafeArea(content=main_scroll_view, expand=True), anim_toast, float_log_btn], expand=True))
+    
 ft.app(target=main)
 
 
