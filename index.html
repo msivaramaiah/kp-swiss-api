@@ -353,20 +353,34 @@ function renderTables() {
     `<h3>3. Planets Positions (Underlined Bold = PS)</h3>` + buildTableHtml(["Planet", "Sign", "Position", "PS", "Occ", "Own(U)", "Own(T)", "SGL", "STL", "SBL", "SSL", "SSSL"], d.planets_data, ps);
 }
 
-function select4Step(step, house) {
-  STATE.selStep = step || STATE.selStep || 1;
-  STATE.selHouse = house || STATE.selHouse || 1;
+function pick4Step(step, house) {
+  if (step !== null) STATE.selStep = step;
+  if (house !== null) STATE.selHouse = house;
+  render4Step();
+}
+
+function run4StepGo() {
   const d = STATE.data;
   if (!d) return;
+  if (!STATE.selStep || !STATE.selHouse) {
+    document.getElementById("selInfo").textContent = "Please select both a Step (1-4) and a House (1-12), then tap Go!";
+    return;
+  }
   const csl = d.cusps_lords[STATE.selHouse - 1][2];
   const stl = d.planets_lords[csl][1];
   const sbl = d.planets_lords[csl][2];
   const sblStl = d.planets_lords[sbl][1];
-  const map = { 1: [csl, `Step 1 (CSL H${STATE.selHouse}): ${csl}`], 2: [stl, `Step 2 (Star ${csl}): ${stl}`], 3: [sbl, `Step 3 (Sub ${csl}): ${sbl}`], 4: [sblStl, `Step 4 (Star ${sbl}): ${sblStl}`] };
+  const map = {
+    1: [csl, `Step 1 (CSL H${STATE.selHouse}): ${csl}`],
+    2: [stl, `Step 2 (Star ${csl}): ${stl}`],
+    3: [sbl, `Step 3 (Sub ${csl}): ${sbl}`],
+    4: [sblStl, `Step 4 (Star ${sbl}): ${sblStl}`]
+  };
   const [target, desc] = map[STATE.selStep];
   const asp = getWesternAspects(target, d.planets_deg, 3.5);
+  const keepStep = STATE.selStep, keepHouse = STATE.selHouse;
   clearHighlights();
-  STATE.selStep = step || STATE.selStep; STATE.selHouse = house || STATE.selHouse;
+  STATE.selStep = keepStep; STATE.selHouse = keepHouse;
   STATE.stepPrimary = target; STATE.stepAspects = asp;
   document.getElementById("selInfo").textContent = `${desc} | Aspects: ${Object.entries(asp).map(([p, a]) => `${p}(${a})`).join(", ") || "None"}`;
   appendLog(`H${STATE.selHouse} Step ${STATE.selStep}`, [target], Object.fromEntries(Object.entries(asp).map(([p, a]) => [p, `Aspect: ${a}`])));
@@ -375,9 +389,10 @@ function select4Step(step, house) {
 
 function render4Step() {
   if (!STATE.data) return;
-  const sBtns = [1, 2, 3, 4].map(s => `<button class="sm ${STATE.selStep === s ? "" : "grey"}" style="${STATE.selStep === s ? "background:#15803d" : ""}" onclick="select4Step(${s}, null)">Step ${s}</button>`).join("");
-  const hBtns = Array.from({ length: 12 }, (_, i) => i + 1).map(h => `<button class="sm ${STATE.selHouse === h ? "" : "grey"}" onclick="select4Step(null, ${h})">${h}</button>`).join("");
-  document.getElementById("fourStepArea").innerHTML = `<h3>4. Sunil Gondhalekar 4-Step Theory</h3><div class="row">${sBtns}</div><div class="row">${hBtns}</div>`;
+  const sBtns = [1, 2, 3, 4].map(s => `<button class="sm ${STATE.selStep === s ? "" : "grey"}" style="${STATE.selStep === s ? "background:#15803d" : ""}" onclick="pick4Step(${s}, null)">Step ${s}</button>`).join("");
+  const hBtns = Array.from({ length: 12 }, (_, i) => i + 1).map(h => `<button class="sm ${STATE.selHouse === h ? "" : "grey"}" onclick="pick4Step(null, ${h})">${h}</button>`).join("");
+  const goBtn = `<button class="sm" style="background:#d97706;padding:6px 14px;" onclick="run4StepGo()">▶ Go</button>`;
+  document.getElementById("fourStepArea").innerHTML = `<h3>4. Sunil Gondhalekar 4-Step Theory</h3><div class="row">${sBtns}</div><div class="row">${hBtns}</div><div class="row">${goBtn}</div>`;
 }
 
 function tapDasha(key, canExp) {
