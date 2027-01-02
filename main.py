@@ -768,7 +768,7 @@ def main(page: ft.Page):
     zoomable_tables = ft.InteractiveViewer(min_scale=0.8, max_scale=3.0, pan_enabled=True, scale_enabled=True, content=ft.Column([rp_table_container, houses_table_container, planets_table_container]))
     main_scroll_view = ft.Column([
         dummy_focus, app_title, ft.Container(content=theme_selector, alignment=ft.alignment.center),
-        city_dropdown, ft.Row([location_search_input, search_loc_btn], spacing=6), ft.Row([lat_input, lon_input, tz_input], spacing=6) ),
+        city_dropdown, ft.Row([location_search_input, search_loc_btn], spacing=6), ft.Row([lat_input, lon_input, tz_input], spacing=6),
         ft.Row([date_btn], spacing=8), ft.Row([hour_dropdown, min_dropdown, sec_dropdown], spacing=6),
         ft.Row([ayanamsa_dropdown, node_dropdown], spacing=8), ft.Row([horary_input, clear_horary_btn, geocentric_switch], spacing=6),
         ft.Row([ft.ElevatedButton(text="Go to Houses & Planets", icon=ft.Icons.CLOUD_SYNC, bgcolor=ft.Colors.INDIGO_700, color=ft.Colors.WHITE, on_click=calculate_chart, expand=True, height=40), loading_ring], spacing=8),
