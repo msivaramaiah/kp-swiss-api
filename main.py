@@ -323,6 +323,7 @@ def main(page: ft.Page):
         "mahadashas": [], "expanded_nodes": set(), "chart_dt": datetime.now(),
         "is_horary": False, "horary_num": None, "moon_deg": 0.0, "ayanamsa": 0.0,
         "timeline_data": None, "tap_log": [],
+        "log_enabled": False
     }
     scroll_rows_cache = {}
     rp_table_container, houses_table_container, planets_table_container = ft.Column(), ft.Column(), ft.Column()
@@ -820,6 +821,25 @@ def main(page: ft.Page):
         finally:
             tl_loading_ring.visible = False; page.update()
 
+    
+    def toggle_log_mode(e):
+        dismiss_keyboard()
+        state["log_enabled"] = not state["log_enabled"]
+        float_log_btn.text = "📝 Log: ON" if state["log_enabled"] else "📝 Log: OFF"
+        float_log_btn.bgcolor = ft.Colors.GREEN_700 if state["log_enabled"] else ft.Colors.BLUE_GREY_700
+        page.update()
+
+    float_log_btn = ft.ElevatedButton(
+        text="📝 Log: OFF",
+        bgcolor=ft.Colors.BLUE_GREY_700,
+        color=ft.Colors.WHITE,
+        on_click=toggle_log_mode,
+        right=12,
+        bottom=14,
+    )
+
+    page.add(ft.Stack([ft.SafeArea(content=main_scroll_view, expand=True), anim_toast, float_log_btn], expand=True))
+    
     apply_theme_colors(), render_tap_log()
     zoomable_tables = ft.InteractiveViewer(min_scale=0.8, max_scale=3.0, pan_enabled=True, scale_enabled=True, content=ft.Column([rp_table_container, houses_table_container, planets_table_container]))
     main_scroll_view = ft.Column([
