@@ -192,8 +192,8 @@ def main(page: ft.Page):
 
     lat_input = ft.TextField(label="Latitude", value="19.0549", expand=True, dense=True)
     lon_input = ft.TextField(label="Longitude", value="72.8692", expand=True, dense=True)
+    tz_input = ft.TextField(label="TZ", value="5.5", width=72, dense=True)
     location_search_input = ft.TextField(label="Search City or Paste Google Maps Link / Coords", hint_text="e.g. Vijayawada or 16.5062, 80.6480", expand=True, dense=True)
-
     tl_lat_input = ft.TextField(label="Timeline Lat", value="19.0549", expand=True, dense=True)
     tl_lon_input = ft.TextField(label="Timeline Lon", value="72.8692", expand=True, dense=True)
     tl_edited = {"flag": False}
@@ -733,7 +733,7 @@ def main(page: ft.Page):
             page.update()
             time_str = f"{hour_dropdown.value}:{min_dropdown.value}:{sec_dropdown.value}"
             dt_ist = datetime.strptime(f"{selected_date_state['date']} {time_str}", "%Y-%m-%d %H:%M:%S")
-            req = urllib.request.Request(API_URL, data=json.dumps({"lat": float(lat_input.value), "lon": float(lon_input.value), "date": selected_date_state["date"], "time": time_str, "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "horary_num": horary_val}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+            req = urllib.request.Request(API_URL, data=json.dumps({"lat": float(lat_input.value), "lon": float(lon_input.value), "tz_offset": float(tz_input.value.strip() or 5.5), "date": selected_date_state["date"], "time": time_str, "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "horary_num": horary_val}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(req, timeout=60) as resp: data = json.loads(resp.read().decode("utf-8"))
             state.update({"is_horary": data.get("is_horary", False), "horary_num": horary_val, "ps_planets": set(data.get("ps_planets", [])), "rp_data": data["rp_data"], "houses_data": data["houses_data"], "planets_data": normalize_planet_rows(data["planets_data"]), "planets_deg": data["planets_deg"], "planets_lords": data["planets_lords"], "cusps_lords": data["cusps_lords"], "moon_deg": data["moon_deg"], "ayanamsa": data["ayanamsa"], "chart_dt": dt_ist, "mahadashas": get_mahadashas(data["moon_deg"], dt_ist), "expanded_nodes": set(), "tap_log": []})
             clear_all_highlights(), scroll_rows_cache.clear()
@@ -754,7 +754,7 @@ def main(page: ft.Page):
             tl_loading_ring.visible, tl_status_text.value = True, f"Calculating ±{span_mins}m..."
             page.update()
             tl_time_str = f"{tl_hour_dropdown.value}:{tl_min_dropdown.value}:{tl_sec_dropdown.value}"
-            req = urllib.request.Request(TIMELINE_API_URL, data=json.dumps({"lat": float(tl_lat_input.value), "lon": float(tl_lon_input.value), "date": tl_date_state["date"], "time": tl_time_str, "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "span_minutes": span_mins}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+            req = urllib.request.Request(TIMELINE_API_URL, data=json.dumps({"lat": float(tl_lat_input.value), "lon": float(tl_lon_input.value),     "tz_offset": float(tz_input.value.strip() or 5.5), "date": tl_date_state["date"], "time": tl_time_str, "ayanamsa_type": ayanamsa_dropdown.value, "node_type": node_dropdown.value, "use_geocentric": geocentric_switch.value, "span_minutes": span_mins}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(req, timeout=60) as resp: state["timeline_data"] = json.loads(resp.read().decode("utf-8"))
             scroll_rows_cache.pop("timeline", None)
             tl_status_text.value = f"Ready: {state['timeline_data']['total_changes']} transitions"
@@ -768,7 +768,7 @@ def main(page: ft.Page):
     zoomable_tables = ft.InteractiveViewer(min_scale=0.8, max_scale=3.0, pan_enabled=True, scale_enabled=True, content=ft.Column([rp_table_container, houses_table_container, planets_table_container]))
     main_scroll_view = ft.Column([
         dummy_focus, app_title, ft.Container(content=theme_selector, alignment=ft.alignment.center),
-        city_dropdown, ft.Row([location_search_input, search_loc_btn], spacing=6), ft.Row([lat_input, lon_input], spacing=8),
+        city_dropdown, ft.Row([location_search_input, search_loc_btn], spacing=6), ft.Row([lat_input, lon_input, tz_input], spacing=6) ),
         ft.Row([date_btn], spacing=8), ft.Row([hour_dropdown, min_dropdown, sec_dropdown], spacing=6),
         ft.Row([ayanamsa_dropdown, node_dropdown], spacing=8), ft.Row([horary_input, clear_horary_btn, geocentric_switch], spacing=6),
         ft.Row([ft.ElevatedButton(text="Go to Houses & Planets", icon=ft.Icons.CLOUD_SYNC, bgcolor=ft.Colors.INDIGO_700, color=ft.Colors.WHITE, on_click=calculate_chart, expand=True, height=40), loading_ring], spacing=8),
