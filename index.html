@@ -131,7 +131,8 @@ const STATE = {
   data: null, timeline: null, mahadashas: [], expanded: new Set(),
   hlWord: null, dashaPlanets: new Set(), dashaKey: null,
   stepPrimary: null, stepAspects: {}, selStep: null, selHouse: null,
-  chartDt: new Date(), tapLog: []
+  chartDt: new Date(), tapLog: [],
+  logEnabled: false
 };
 
 const todayStr = new Date().toISOString().slice(0, 10);
@@ -453,6 +454,7 @@ function getPlanetInfo(pCode, tlIdx = null) {
 }
 
 function appendLog(tag, priList, relDict = {}, tlIdx = null) {
+  if (!STATE.logEnabled) return;
   priList.forEach(p => { const info = getPlanetInfo(p, tlIdx); if (info) STATE.tapLog.push({ tag, isRel: false, ...info }); });
   Object.entries(relDict).forEach(([p, desc]) => { const info = getPlanetInfo(p, tlIdx); if (info) STATE.tapLog.push({ tag: desc, isRel: true, ...info }); });
   renderTapLog();
@@ -540,6 +542,13 @@ function loadOffline() {
   document.getElementById("statusText").textContent = `Loaded '${pick}'`;
 }
 
+function toggleLogMode() {
+  STATE.logEnabled = !STATE.logEnabled;
+  const btn = document.getElementById("floatLogBtn");
+  btn.textContent = STATE.logEnabled ? "📝 Log: ON" : "📝 Log: OFF";
+  btn.style.background = STATE.logEnabled ? "#16a34a" : "#475569";
+}
+
 async function copyAiPrompt() {
   if (!STATE.data) return alert("Generate a chart first!");
   const d = STATE.data;
@@ -586,6 +595,7 @@ async function copyAiPrompt() {
 }
 renderTapLog();
 </script>
+<button id="floatLogBtn" onclick="toggleLogMode()" style="position:fixed;bottom:16px;right:14px;z-index:999;padding:10px 14px;border-radius:24px;background:#475569;color:#fff;font-weight:700;font-size:12px;box-shadow:0 4px 12px rgba(0,0,0,0.4);">📝 Log: OFF</button>
 </body>
 </html>
 
