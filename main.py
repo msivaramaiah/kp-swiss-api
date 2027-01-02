@@ -492,30 +492,86 @@ def main(page: ft.Page):
             on_click=(lambda e, w=text, r_i=tl_row_idx: on_word_tap(w, tl_row_idx=r_i)) if not is_header else None,
         )
 
-    def apply_4step_highlight():
+    def apply_4step_highlight(e=None):
+        dismiss_keyboard()
         step, h_num = state["selected_step"], state["selected_house"]
         if not step or not h_num or not state["cusps_lords"]:
+            selected_info.value = "Please select both a Step (1-4) and a House (1-12), then tap Go!"
+            page.update()
             return
         _, _, csl, _, _ = state["cusps_lords"][h_num - 1]
         csl_stl, csl_sbl = state["planets_lords"][csl][1], state["planets_lords"][csl][2]
         csl_sbl_stl = state["planets_lords"][csl_sbl][1]
-        targets = {1: (csl, f"Step 1 (CSL H{h_num}): {csl}"), 2: (csl_stl, f"Step 2 (Star {csl}): {csl_stl}"), 3: (csl_sbl, f"Step 3 (Sub {csl}): {csl_sbl}"), 4: (csl_sbl_stl, f"Step 4 (Star {csl_sbl}): {csl_sbl_stl}")}
+        targets = {
+            1: (csl, f"Step 1 (CSL H{h_num}): {csl}"),
+            2: (csl_stl, f"Step 2 (Star {csl}): {csl_stl}"),
+            3: (csl_sbl, f"Step 3 (Sub {csl}): {csl_sbl}"),
+            4: (csl_sbl_stl, f"Step 4 (Star {csl_sbl}): {csl_sbl_stl}")
+        }
         target, desc = targets[step]
         aspects = get_western_aspects(target, state["planets_deg"], orb=3.5)
         state["highlight"], state["dasha_planets"], state["dasha_node_key"] = None, set(), None
         state["step_primary"], state["step_aspects"] = target, aspects
         selected_info.value = f"{desc} [Green] | Aspects: {', '.join([f'{p} ({a})' for p, a in aspects.items()]) or 'None'}"
         append_planets_to_log(f"H{h_num} Step {step}", [target], {p: f"Aspect: {a}" for p, a in aspects.items()})
+        render_all()
+        page.update()
 
+    def pick_4step_option(step=None, house=None):
+        dismiss_keyboard()
+        if step is not None:
+            state["selected_step"] = step
+        if house is not None:
+            state["selected_house"] = house
+        render_4step_panel()
+        page.update()
 
     def render_4step_panel():
         if not state["houses_data"]:
             return
         dark = is_dark_active()
-        step_btns = [ft.ElevatedButton(text=f"Step {s}", bgcolor=ft.Colors.GREEN_700 if state["selected_step"] == s else (ft.Colors.GREY_800 if dark else ft.Colors.BLUE_GREY_100), color=ft.Colors.WHITE if (state["selected_step"] == s or dark) else ft.Colors.BLACK87, on_click=lambda e, sn=s: (dismiss_keyboard(), state.update({"selected_step": sn, "selected_house": state["selected_house"] or 1}), apply_4step_highlight(), render_all(), page.update()), style=ft.ButtonStyle(padding=ft.padding.symmetric(horizontal=10, vertical=6))) for s in range(1, 5)]
-        r1 = [ft.ElevatedButton(text=f"{h}", width=44, height=32, bgcolor=ft.Colors.INDIGO_600 if state["selected_house"] == h else (ft.Colors.GREY_900 if dark else ft.Colors.INDIGO_50), color=ft.Colors.WHITE if (state["selected_house"] == h or dark) else ft.Colors.INDIGO_900, on_click=lambda e, hn=h: (dismiss_keyboard(), state.update({"selected_house": hn, "selected_step": state["selected_step"] or 1}), apply_4step_highlight(), render_all(), page.update()), style=ft.ButtonStyle(padding=0)) for h in range(1, 7)]
-        r2 = [ft.ElevatedButton(text=f"{h}", width=44, height=32, bgcolor=ft.Colors.INDIGO_600 if state["selected_house"] == h else (ft.Colors.GREY_900 if dark else ft.Colors.INDIGO_50), color=ft.Colors.WHITE if (state["selected_house"] == h or dark) else ft.Colors.INDIGO_900, on_click=lambda e, hn=h: (dismiss_keyboard(), state.update({"selected_house": hn, "selected_step": state["selected_step"] or 1}), apply_4step_highlight(), render_all(), page.update()), style=ft.ButtonStyle(padding=0)) for h in range(7, 13)]
-        four_step_container.controls = [ft.Divider(height=10), ft.Text("4. Sunil Gondhalekar 4-Step Theory", size=14, weight=ft.FontWeight.BOLD, color=ft.Colors.GREEN_300 if dark else ft.Colors.GREEN_900), ft.Row(step_btns, spacing=6, wrap=True), ft.Row(r1, spacing=4), ft.Row(r2, spacing=4)]
+        step_btns = [
+            ft.ElevatedButton(
+                text=f"Step {s}",
+                bgcolor=ft.Colors.GREEN_700 if state["selected_step"] == s else (ft.Colors.GREY_800 if dark else ft.Colors.BLUE_GREY_100),
+                color=ft.Colors.WHITE if (state["selected_step"] == s or dark) else ft.Colors.BLACK87,
+                on_click=lambda e, sn=s: pick_4step_option(step=sn),
+                style=ft.ButtonStyle(padding=ft.padding.symmetric(horizontal=10, vertical=6))
+            ) for s in range(1, 5)
+        ]
+        r1 = [
+            ft.ElevatedButton(
+                text=f"{h}", width=44, height=32,
+                bgcolor=ft.Colors.INDIGO_600 if state["selected_house"] == h else (ft.Colors.GREY_900 if dark else ft.Colors.INDIGO_50),
+                color=ft.Colors.WHITE if (state["selected_house"] == h or dark) else ft.Colors.INDIGO_900,
+                on_click=lambda e, hn=h: pick_4step_option(house=hn),
+                style=ft.ButtonStyle(padding=0)
+            ) for h in range(1, 7)
+        ]
+        r2 = [
+            ft.ElevatedButton(
+                text=f"{h}", width=44, height=32,
+                bgcolor=ft.Colors.INDIGO_600 if state["selected_house"] == h else (ft.Colors.GREY_900 if dark else ft.Colors.INDIGO_50),
+                color=ft.Colors.WHITE if (state["selected_house"] == h or dark) else ft.Colors.INDIGO_900,
+                on_click=lambda e, hn=h: pick_4step_option(house=hn),
+                style=ft.ButtonStyle(padding=0)
+            ) for h in range(7, 13)
+        ]
+        go_4step_btn = ft.ElevatedButton(
+            text="▶ Go",
+            bgcolor=ft.Colors.AMBER_800,
+            color=ft.Colors.WHITE,
+            on_click=apply_4step_highlight,
+            style=ft.ButtonStyle(padding=ft.padding.symmetric(horizontal=16, vertical=6))
+        )
+        four_step_container.controls = [
+            ft.Divider(height=10),
+            ft.Text("4. Sunil Gondhalekar 4-Step Theory", size=14, weight=ft.FontWeight.BOLD, color=ft.Colors.GREEN_300 if dark else ft.Colors.GREEN_900),
+            ft.Row(step_btns, spacing=6, wrap=True),
+            ft.Row(r1, spacing=4),
+            ft.Row(r2, spacing=4),
+            ft.Row([go_4step_btn], spacing=6)
+        ]
 
     def on_dasha_node_tap(node_key, can_expand):
         dismiss_keyboard()
