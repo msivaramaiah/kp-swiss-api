@@ -463,7 +463,15 @@ function renderTapLog() {
   if (!STATE.tapLog.length) { el.innerHTML = `<div class="status">Tap any planet, 4-Step, Dasha, or Timeline cell to log here.</div>`; return; }
   let mIdx = 0, sIdx = 0;
   el.innerHTML = STATE.tapLog.map(it => {
-    const pre = !it.isRel ? `${++mIdx}. [${it.tag}]` : `${mIdx}.${++sIdx} ↳ [${it.tag}]`;
+    let pre = "";
+    if (!it.isRel) {
+      mIdx++;
+      sIdx = 0;
+      pre = `${mIdx}. [${it.tag}]`;
+    } else {
+      sIdx++;
+      pre = `${mIdx}.${sIdx} ↳ [${it.tag}]`;
+    }
     const ownStr = it.ownT !== "-" ? `Own(U): ${it.ownU} | Own(T): ${it.ownT}` : `Own: ${it.ownU}`;
     const bCol = it.ps === "Yes" ? "#16a34a" : "#6b7280";
     return `<div class="log-item ${it.isRel ? "log-sub" : ""}"><b>${pre}</b><b style="color:#ea580c">${it.planet}</b><b>Occ: ${it.occ}</b><span>${ownStr}</span><span class="badge" style="background:${bCol}">PS: ${it.ps}</span></div>`;
