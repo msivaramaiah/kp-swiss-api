@@ -114,6 +114,26 @@ def main(page: ft.Page):
     app_title = ft.Text("KP Astrology Pro (Swiss Ephemeris)", size=16, weight=ft.FontWeight.BOLD)
     status_text = ft.Text("Ready (NKPA, Horary 1-249 & Offline Save)", size=11.5, weight=ft.FontWeight.W_500)
     selected_info = ft.Text("Underlined Bold = Positional Status (PS) | Tap any cell to highlight.", size=11.5, italic=True)
+    def make_legend_badge(label, bg_col, txt_col=ft.Colors.WHITE):
+        return ft.Container(
+            content=ft.Text(label, size=9.5, weight=ft.FontWeight.BOLD, color=txt_col),
+            bgcolor=bg_col,
+            padding=ft.padding.symmetric(horizontal=5, vertical=2),
+            border_radius=4,
+        )
+
+    color_legend_row = ft.Row([
+        make_legend_badge("Tap", ft.Colors.AMBER_400, ft.Colors.BLACK),
+        make_legend_badge("Step", ft.Colors.GREEN_600),
+        make_legend_badge("Dasha", ft.Colors.DEEP_PURPLE_600),
+        make_legend_badge("Conj 0°", ft.Colors.ORANGE_700),
+        make_legend_badge("Opp 180°", ft.Colors.RED_700),
+        make_legend_badge("Trin 120°", ft.Colors.BLUE_700),
+        make_legend_badge("Squ 90°", ft.Colors.PURPLE_700),
+        make_legend_badge("Sext 60°", ft.Colors.TEAL_700),
+    ], spacing=4, wrap=True)
+
+    
     loading_ring = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
     dummy_focus = ft.TextField(width=1, height=1, opacity=0, read_only=True)
 
@@ -849,7 +869,7 @@ def main(page: ft.Page):
         ft.Row([ayanamsa_dropdown, node_dropdown], spacing=8), ft.Row([horary_input, clear_horary_btn, geocentric_switch], spacing=6),
         ft.Row([ft.ElevatedButton(text="Go to Houses & Planets", icon=ft.Icons.CLOUD_SYNC, bgcolor=ft.Colors.INDIGO_700, color=ft.Colors.WHITE, on_click=calculate_chart, expand=True, height=40), loading_ring], spacing=8),
         ft.Row([ft.ElevatedButton(text="Save", icon=ft.Icons.SAVE, bgcolor=ft.Colors.TEAL_700, color=ft.Colors.WHITE, on_click=lambda e: (dismiss_keyboard(), open_overlay(save_dialog)) if state["houses_data"] else None, height=36), ft.ElevatedButton(text="Saved", icon=ft.Icons.FOLDER_OPEN, bgcolor=ft.Colors.BLUE_GREY_700, color=ft.Colors.WHITE, on_click=open_saved_list, height=36), ft.ElevatedButton(text="Copy AI Prompt", icon=ft.Icons.COPY_ALL, bgcolor=ft.Colors.DEEP_PURPLE_700, color=ft.Colors.WHITE, on_click=copy_ai_analysis_prompt, height=36)], spacing=6, wrap=True),
-        horary_banner, status_text, selected_info, ft.Divider(), zoomable_tables, four_step_container, vimshottari_container,
+        horary_banner, status_text, selected_info, color_legend_row, ft.Divider(), zoomable_tables, four_step_container, vimshottari_container,
         ft.Container(content=ft.Column([ft.Divider(height=12), ft.Row([ft.Text("6. Lagna CSL Timeline (±30m / ±12h)", size=14, weight=ft.FontWeight.BOLD, color=ft.Colors.DEEP_ORANGE_400), ft.IconButton(icon=ft.Icons.SYNC, on_click=lambda e: (sync_to_timeline(force=True), page.update()))], alignment=ft.MainAxisAlignment.SPACE_BETWEEN), ft.Row([tl_lat_input, tl_lon_input], spacing=8), ft.Row([tl_date_btn], spacing=8), ft.Row([tl_hour_dropdown, tl_min_dropdown, tl_sec_dropdown], spacing=6), ft.Row([ft.ElevatedButton(text="Lagna CSL (±30m)", bgcolor=ft.Colors.DEEP_ORANGE_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(30), height=36), ft.ElevatedButton(text="Lagna CSL (±12h)", bgcolor=ft.Colors.BROWN_700, color=ft.Colors.WHITE, on_click=lambda e: fetch_csl_timeline(720), height=36), tl_loading_ring], spacing=6, wrap=True), tl_status_text, timeline_container], spacing=6)),
         ft.Container(content=ft.Column([ft.Divider(height=12), ft.Row([ft.Text("7. Selected Planets Significators Log", size=13.5, weight=ft.FontWeight.BOLD, color=ft.Colors.CYAN_400), ft.TextButton("Clear Log", icon=ft.Icons.DELETE_SWEEP, on_click=lambda e: (state.update({"tap_log": []}), render_tap_log(), page.update()))], alignment=ft.MainAxisAlignment.SPACE_BETWEEN), tap_log_list_col], spacing=6)),
     ], scroll=ft.ScrollMode.AUTO, expand=True)
